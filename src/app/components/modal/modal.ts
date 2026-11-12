@@ -833,6 +833,8 @@ export class ObjectEditorContentComponent {
             return
         }
         if (!this.tagsAreSavable()) return
+        // the next object of this type can take the same fields (10 benches)
+        this.rememberFields(this.tagConfig, this.tags)
         this.saveTags()
     }
 
@@ -1222,6 +1224,8 @@ export class ObjectEditorContentComponent {
 
     rememberFields(tagConfig: TagConfig, tags: Tag[]): void {
         const savedTags = this.reusableFields(tagConfig, tags)
+        // an object with only a name keeps the fields of the one before
+        if (savedTags.length === 0) return
         this.tagsService.addSavedField(tagConfig.id, savedTags)
         this.savedFieldsState.set({
             tags: [...savedTags],

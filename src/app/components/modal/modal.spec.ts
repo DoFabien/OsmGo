@@ -369,6 +369,64 @@ describe('ObjectEditorContentComponent', () => {
         expect(page.hasSavedFields).toBe(true)
     })
 
+    it('offers the fields of the last object of its type on a mapped object', () => {
+        const { page, fixture, tagsService } = createPage({
+            amenity: 'toilets',
+        })
+        tagsService.savedFields['amenity/toilets'] = {
+            tags: [{ key: 'material', value: 'wood' }],
+        }
+        page.initComponent(tagConfig as any)
+        fixture.detectChanges()
+
+        const restore = fixture.debugElement.query(
+            By.css('.restore-fields-action')
+        )
+        expect(restore).not.toBeNull()
+        restore.nativeElement.click()
+
+        expect(page.tags).toContainEqual({ key: 'material', value: 'wood' })
+        expect(page.dataIsChanged()).toBe(true)
+    })
+
+    it('remembers the fields of an edited object for the next one', () => {
+        const { page, tagsService } = createPage(
+            { amenity: 'toilets', material: 'wood' },
+            'Update',
+            { osmApi: { updateOsmElement: vi.fn((feature) => of(feature)) } }
+        )
+
+        page.applyTagsPatch({ male: 'yes' })
+        page.updateOsmElement(page.tagConfig)
+
+        expect(tagsService.addSavedField).toHaveBeenCalledWith(
+            'amenity/toilets',
+            expect.arrayContaining([
+                { key: 'material', value: 'wood' },
+                { key: 'male', value: 'yes' },
+            ])
+        )
+    })
+
+    it('keeps the remembered fields when the saved object has none to reuse', () => {
+        const { page, tagsService } = createPage(
+            { amenity: 'toilets', name: 'Old name' },
+            'Update',
+            { osmApi: { updateOsmElement: vi.fn((feature) => of(feature)) } }
+        )
+        tagsService.savedFields['amenity/toilets'] = {
+            tags: [{ key: 'material', value: 'wood' }],
+        }
+
+        page.applyTagsPatch({ name: 'New name' })
+        page.updateOsmElement(page.tagConfig)
+
+        expect(tagsService.addSavedField).not.toHaveBeenCalled()
+        expect(tagsService.savedFields['amenity/toilets'].tags).toEqual([
+            { key: 'material', value: 'wood' },
+        ])
+    })
+
     it('restores the previous attributes without replacing unique fields', () => {
         const { page, tagsService } = createPage(
             { amenity: 'toilets', name: 'New object' },
