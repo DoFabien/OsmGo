@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { applyRoadLineWidths } from './basemapRoadWidths.mjs'
 
 // Builds the vector background from the OpenFreeMap "bright" style
 // (OpenMapTiles schema). Usage:
@@ -57,7 +58,7 @@ const localFont = (fonts) =>
 
 const source = JSON.parse(readFileSync(sourceStylePath, 'utf8'))
 
-const layers = source.layers
+const sourceLayers = source.layers
     .filter((layer) => !removedLayers.has(layer.id))
     .filter((layer) => !layer.source || layer.source === 'openmaptiles')
     .map((layer) => {
@@ -88,6 +89,8 @@ const layers = source.layers
         else delete result.paint
         return result
     })
+
+const layers = applyRoadLineWidths(sourceLayers)
 
 layers.push({
     id: 'housenumber',
