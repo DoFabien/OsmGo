@@ -175,6 +175,8 @@ ANDROID_KEY_ALIAS=...
 ANDROID_KEY_PASSWORD=...
 ```
 
+`npm run android:dist` does all of it in one command: it loads `.env.android-signing`, raises `VERSION_CODE` to the current Unix time, removes the previous artifacts and runs the Docker build. Commit `android/version.properties` afterwards. Use `npm run android:dist -- --keep-version-code` to rebuild without raising the code, and `-- --no-cache` to rebuild the image from scratch.
+
 The keystore is mounted read-only under `/run/secrets/`; it is never copied into the image. The build fails if signing data is missing and verifies that secrets are absent from image metadata.
 
 The verified output is exactly:
