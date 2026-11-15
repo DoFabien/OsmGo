@@ -245,6 +245,23 @@ describe('OpeningHoursComponent', () => {
             expect(fixture.componentInstance.isTooComplex).toBe(true)
         })
 
+        it.each([
+            'Mo-Fr 09:00-18:00; Mo-Fr 12:00-13:00 off',
+            'Mo-Sa 09:00-18:00; Mo 12:00-14:00 closed',
+        ])('keeps the raw field for a partial day closure: %s', (value) => {
+            const fixture = render(value)
+
+            expect(rawEditor(fixture)).not.toBeNull()
+            expect(visualEditor(fixture)).toBeNull()
+            expect(fixture.componentInstance.isTooComplex).toBe(true)
+        })
+
+        it('still edits a week with a whole day closed', () => {
+            const fixture = render('Mo-Sa 09:00-18:00; Su off')
+
+            expect(fixture.componentInstance.isTooComplex).toBe(false)
+        })
+
         it('switches with the code toggle', () => {
             const fixture = render('Mo 08:00-12:00')
 

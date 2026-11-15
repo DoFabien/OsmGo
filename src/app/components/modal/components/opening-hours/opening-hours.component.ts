@@ -123,6 +123,22 @@ export class OpeningHoursComponent implements OnInit {
             this.intervals = parser.parse(this.openingHours())
             this.isError = false
             this.isTooComplex = false
+            // `Mo-Fr 09:00-18:00; Mo-Fr 12:00-13:00 off` closes part of a day:
+            // the parser reads it as whole days closed, so editing the
+            // schedule would save other hours than the ones mapped.
+            if (
+                this.openingHours()
+                    .split(';')
+                    .some(
+                        (rule) =>
+                            /\b(off|closed)\b/i.test(rule) &&
+                            /\d{1,2}:\d{2}/.test(rule)
+                    )
+            ) {
+                this.isTooComplex = true
+                this.scheduleRows = []
+                return
+            }
             this.scheduleRows = this.buildScheduleRows()
 
             if (this.openingHours() == '') {
