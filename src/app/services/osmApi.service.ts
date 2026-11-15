@@ -51,6 +51,8 @@ import {
 import { OsmAuthService } from './osm-auth.service'
 
 const OSM_REQUEST_TIMEOUT_MS = 30_000
+/** A dense area is several megabytes: slow on a mobile connection. */
+const OSM_DOWNLOAD_TIMEOUT_MS = 120_000
 /** A large diff can legitimately take minutes on a mobile connection. */
 export const OSM_UPLOAD_TIMEOUT_MS = 150_000
 const OSM_WORKER_TIMEOUT_MS = 30_000
@@ -961,7 +963,7 @@ export class OsmApiService {
         return this.http
             .get(url, { headers: headers, responseType: 'text' })
             .pipe(
-                timeout(OSM_REQUEST_TIMEOUT_MS),
+                timeout(OSM_DOWNLOAD_TIMEOUT_MS),
                 switchMap((osmData) =>
                     this.formatOsmJsonData$(
                         osmData,

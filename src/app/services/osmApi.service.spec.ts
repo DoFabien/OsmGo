@@ -667,6 +667,21 @@ describe('OsmApiService', () => {
 
             await expectRequestToTimeOut(service.downloadChangeset$('123'))
         })
+
+        it('gives an area download 120 seconds on a slow connection', async () => {
+            vi.spyOn(console, 'error').mockReturnValue(undefined)
+            http.get.mockReturnValue(NEVER)
+            let requestError: Error | undefined
+            service.getDataFromBbox([1, 2, 3, 4], 100).subscribe({
+                error: (error: Error) => (requestError = error),
+            })
+
+            await vi.advanceTimersByTimeAsync(119_999)
+            expect(requestError).toBeUndefined()
+            await vi.advanceTimersByTimeAsync(2)
+
+            expect(requestError?.message).toContain('Timeout')
+        })
     })
 
     describe('expired authorization', () => {
