@@ -526,6 +526,9 @@ export class ObjectEditorContentComponent {
             if (!isEditablePreset(preset) || isMultiValuePreset(preset)) {
                 continue
             }
+            // a field of another geometry is not offered (the building type
+            // of an area on a point): a tag already there stays a plain tag
+            if (!this.fieldFitsGeometry(preset)) continue
             // the multi-value field already edits this key (male, diet:vegan…)
             if (
                 preset.key &&
@@ -945,6 +948,17 @@ export class ObjectEditorContentComponent {
             baselineTags,
             moved: this.newPosition,
         })
+    }
+
+    /** A node on a way and a lone node get the same fields. */
+    private fieldFitsGeometry(preset: Preset): boolean {
+        const geometries: readonly string[] = preset.geometry ?? []
+        if (geometries.length === 0) return true
+        const isNode =
+            this.geometryType === 'point' || this.geometryType === 'vertex'
+        return isNode
+            ? geometries.includes('point') || geometries.includes('vertex')
+            : geometries.includes(this.geometryType)
     }
 
     openPrimaryTagModal(): void {

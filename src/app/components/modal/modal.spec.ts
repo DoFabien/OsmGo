@@ -926,6 +926,13 @@ describe('ObjectEditorContentComponent', () => {
             }
         )
 
+        it('does not offer the building type of an area on a point', () => {
+            const { page } = createCatalogPage({ shop: 'bakery' })
+            expect(page.tagConfig.presets).toContain('building_area_yes')
+
+            expect(page.tags.some((tag) => tag.key === 'building')).toBe(false)
+        })
+
         it('keeps a tag of the old category that the new one adds again', () => {
             const { page } = createCatalogPage({
                 amenity: 'pharmacy',

@@ -129,6 +129,8 @@ export interface Preset {
     customValues?: boolean
     _id: string
     optionsFromJson?: string
+    /** Geometries the field is offered on; every one when absent. */
+    geometry?: string[]
 }
 
 export interface TagConfig {
