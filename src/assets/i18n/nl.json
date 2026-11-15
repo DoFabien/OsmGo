@@ -43,6 +43,7 @@
         "WHAT_ITEM": "Welke?",
         "SELECT_ITEM_AT_LOCATION": "Selecteer het object op deze locatie.",
         "LOAD_BBOX": "Gegevens laden?",
+        "DOWNLOAD_UPLOAD_UNRESOLVED": "Een upload is nog niet voltooid of nog niet gecontroleerd. Open het uploadscherm om dit af te handelen en download daarna opnieuw.",
         "STARTUP": {
             "TITLE": "Osm Go! kon niet starten",
             "REQUIRED_RESOURCE_FAILED": "Een vereist onderdeel van de app kon niet worden geladen. Controleer je verbinding en probeer het opnieuw.",

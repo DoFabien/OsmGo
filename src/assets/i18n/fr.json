@@ -43,6 +43,7 @@
         "WHAT_ITEM": "Lequel ?",
         "SELECT_ITEM_AT_LOCATION": "Sélectionnez l’objet voulu à cet emplacement.",
         "LOAD_BBOX": "Charger les données de l'emprise ?",
+        "DOWNLOAD_UPLOAD_UNRESOLVED": "Un envoi n'est pas terminé ou pas encore vérifié. Ouvrez l'écran d'envoi pour le régler, puis téléchargez à nouveau.",
         "STARTUP": {
             "TITLE": "Osm Go! n’a pas pu démarrer",
             "REQUIRED_RESOURCE_FAILED": "Une ressource indispensable n’a pas pu être chargée. Vérifiez votre connexion, puis réessayez.",

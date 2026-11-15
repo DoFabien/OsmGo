@@ -11,6 +11,7 @@ import {
     UploadInFlightError,
     UploadQueueChangedError,
     UploadQueueLockedError,
+    UploadUnresolvedError,
 } from '@services/data.service'
 import {
     composePersistedOsmState,
@@ -1244,6 +1245,23 @@ describe('DataService', () => {
             await service.discardPreparedUploadAttempt('attempt-1')
             await service.cancelPendingChange('node/-1')
             expect(service.hasPendingWork()).toBe(false)
+        })
+
+        it('refuses a download until the answer of an upload is known', async () => {
+            const created = await service.createPendingFeature(osmFeature(99))
+            await service.beginUploadAttempt(journal([created]))
+            expect(service.hasUnresolvedUpload()).toBe(true)
+
+            // the server copy of the created object must not become known
+            await expect(
+                service.applyDownload(download([osmFeature(111)]))
+            ).rejects.toBeInstanceOf(UploadUnresolvedError)
+            expect(service.isKnownFeatureId('node/111')).toBe(false)
+
+            await service.discardPreparedUploadAttempt('attempt-1')
+            expect(service.hasUnresolvedUpload()).toBe(false)
+            await service.applyDownload(download([osmFeature(111)]))
+            expect(service.isKnownFeatureId('node/111')).toBe(true)
         })
 
         it('counts an unresolved journal even when the queue is empty', async () => {

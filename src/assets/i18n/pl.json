@@ -43,6 +43,7 @@
         "WHAT_ITEM": "Co chcesz wybrać?",
         "SELECT_ITEM_AT_LOCATION": "Wybierz obiekt w tym miejscu.",
         "LOAD_BBOX": "Wczytać dane?",
+        "DOWNLOAD_UPLOAD_UNRESOLVED": "Wysyłanie nie zostało zakończone lub nie zostało jeszcze sprawdzone. Otwórz ekran wysyłania, aby to rozwiązać, a potem pobierz dane ponownie.",
         "STARTUP": {
             "TITLE": "Nie udało się uruchomić Osm Go!",
             "REQUIRED_RESOURCE_FAILED": "Nie udało się wczytać wymaganego zasobu aplikacji. Sprawdź połączenie i spróbuj ponownie.",

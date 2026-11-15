@@ -1572,6 +1572,7 @@ describe('MainPage', () => {
         }
         const dataService = {
             applyDownload: vi.fn().mockName('DataService.applyDownload'),
+            hasUnresolvedUpload: () => false,
         }
         const alertService = {
             newAlert$: new Subject(),
@@ -1629,6 +1630,7 @@ describe('MainPage', () => {
             osmApi: { getDataFromBbox: () => of(result) },
             dataService: {
                 applyDownload,
+                hasUnresolvedUpload: () => false,
                 getGeojson: () => merged.geojson,
                 getGeojsonBbox: () => merged.geojsonBbox,
             },
@@ -1659,6 +1661,31 @@ describe('MainPage', () => {
         expect(mapService.setIsDownloading).toHaveBeenLastCalledWith(false)
     })
 
+    it('does not download while the answer of an upload is unknown', () => {
+        const mapService = {
+            getBbox: () => [1, 2, 3, 4],
+            setIsDownloading: vi.fn(),
+        }
+        const getDataFromBbox = vi.fn()
+        const { page } = createPage({
+            mapService,
+            osmApi: { getDataFromBbox },
+            dataService: {
+                applyDownload: vi.fn(),
+                hasUnresolvedUpload: () => true,
+            },
+        })
+        vi.spyOn(page, 'presentToast').mockResolvedValue()
+
+        page.loadData$().subscribe()
+
+        expect(getDataFromBbox).not.toHaveBeenCalled()
+        expect(mapService.setIsDownloading).not.toHaveBeenCalled()
+        expect(page.presentToast).toHaveBeenCalledWith(
+            'MAIN.DOWNLOAD_UPLOAD_UNRESOLVED'
+        )
+    })
+
     it('keeps existing data when the worker result is incomplete', () => {
         const mapService = {
             redrawBbox: vi.fn(),
@@ -1668,6 +1695,7 @@ describe('MainPage', () => {
         }
         const dataService = {
             applyDownload: vi.fn(),
+            hasUnresolvedUpload: () => false,
         }
         const { page } = createPage({
             osmApi: {

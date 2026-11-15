@@ -43,6 +43,7 @@
         "WHAT_ITEM": "Yang mana?",
         "SELECT_ITEM_AT_LOCATION": "Pilih objek di lokasi ini.",
         "LOAD_BBOX": "Muat data?",
+        "DOWNLOAD_UPLOAD_UNRESOLVED": "Sebuah unggahan belum selesai atau belum diverifikasi. Buka layar unggah untuk menyelesaikannya, lalu unduh lagi.",
         "STARTUP": {
             "TITLE": "Osm Go! tidak dapat dimulai",
             "REQUIRED_RESOURCE_FAILED": "Berkas yang diperlukan aplikasi tidak dapat dimuat. Periksa koneksi Anda, lalu coba lagi.",

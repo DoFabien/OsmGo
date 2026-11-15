@@ -43,6 +43,7 @@
         "WHAT_ITEM": "Quin?",
         "SELECT_ITEM_AT_LOCATION": "Selecciona l'objecte que vulguis en aquest lloc.",
         "LOAD_BBOX": "Carregar dades?",
+        "DOWNLOAD_UPLOAD_UNRESOLVED": "Hi ha una pujada que no ha acabat o que encara no s'ha verificat. Obre la pantalla de pujada per resoldre-la i torna a baixar les dades.",
         "STARTUP": {
             "TITLE": "Osm Go! no s'ha pogut iniciar",
             "REQUIRED_RESOURCE_FAILED": "No s'ha pogut carregar un recurs necessari de l'aplicació. Comprova la connexió i torna-ho a provar.",

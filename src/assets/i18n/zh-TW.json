@@ -43,6 +43,7 @@
         "WHAT_ITEM": "那一個？",
         "SELECT_ITEM_AT_LOCATION": "請選取這個位置的物件。",
         "LOAD_BBOX": "載入資料？",
+        "DOWNLOAD_UPLOAD_UNRESOLVED": "有一次上傳尚未完成或尚未確認。請開啟上傳畫面處理後，再重新下載。",
         "STARTUP": {
             "TITLE": "Osm Go! 無法啟動",
             "REQUIRED_RESOURCE_FAILED": "無法載入應用程式必要的資源。請檢查網路連線後再重試。",

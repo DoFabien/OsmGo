@@ -97,6 +97,21 @@ export class UploadInFlightError extends Error {
     }
 }
 
+/**
+ * A download cannot be applied while the answer of an upload is unknown: the
+ * objects that upload created would become local data, and the check of the
+ * attempt would no longer recognise them as its own (duplicates).
+ */
+export class UploadUnresolvedError extends Error {
+    readonly name = 'UploadUnresolvedError'
+
+    constructor() {
+        super(
+            'Downloaded data cannot be applied while an upload is unresolved.'
+        )
+    }
+}
+
 interface NodeReferences {
     ways: string[]
     relations: string[]
@@ -702,6 +717,9 @@ export class DataService {
             'downloaded bbox data'
         )
         return this.enqueueOsmStateMutation('apply download', (state) => {
+            if (state.uploadJournal?.phase === 'prepared') {
+                throw new UploadUnresolvedError()
+            }
             // A download can be older than an upload that was reconciled while
             // it was converted: never replace a newer version with an older
             // one, and keep what that upload just created. The conversion also
@@ -1014,6 +1032,11 @@ export class DataService {
                 Object.keys(state.pendingById)
             )
         })
+    }
+
+    /** True while an upload was sent and its answer is not known yet. */
+    hasUnresolvedUpload(): boolean {
+        return this._uploadJournal?.phase === 'prepared'
     }
 
     getUploadJournal(): PersistedUploadJournal | undefined {

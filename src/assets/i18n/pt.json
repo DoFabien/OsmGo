@@ -43,6 +43,7 @@
         "WHAT_ITEM": "Qual?",
         "SELECT_ITEM_AT_LOCATION": "Selecione o objeto pretendido neste local.",
         "LOAD_BBOX": "Carregar dados?",
+        "DOWNLOAD_UPLOAD_UNRESOLVED": "Um envio ainda não terminou ou não foi verificado. Abra o ecrã de envio para o resolver e depois descarregue novamente.",
         "STARTUP": {
             "TITLE": "Não foi possível iniciar o Osm Go!",
             "REQUIRED_RESOURCE_FAILED": "Não foi possível carregar um recurso necessário à aplicação. Verifique a sua ligação e tente novamente.",

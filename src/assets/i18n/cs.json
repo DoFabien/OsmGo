@@ -43,6 +43,7 @@
         "WHAT_ITEM": "Který?",
         "SELECT_ITEM_AT_LOCATION": "Vyberte objekt na tomto místě.",
         "LOAD_BBOX": "Načíst data?",
+        "DOWNLOAD_UPLOAD_UNRESOLVED": "Nahrávání ještě není dokončeno nebo ověřeno. Otevřete obrazovku nahrávání, vyřešte ho a pak stahování zopakujte.",
         "STARTUP": {
             "TITLE": "Osm Go! se nepodařilo spustit",
             "REQUIRED_RESOURCE_FAILED": "Nepodařilo se načíst soubor nezbytný pro běh aplikace. Zkontrolujte připojení a zkuste to znovu.",

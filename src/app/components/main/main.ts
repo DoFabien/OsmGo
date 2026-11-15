@@ -38,7 +38,7 @@ import type {
 } from '@osmgo/type'
 import { AlertService } from '@services/alert.service'
 import { ConfigService } from '@services/config.service'
-import { DataService } from '@services/data.service'
+import { DataService, UploadUnresolvedError } from '@services/data.service'
 import { InitService } from '@services/init.service'
 import { LocationService } from '@services/location.service'
 import { MapService, MIN_DOWNLOAD_ZOOM } from '@services/map.service'
@@ -882,6 +882,14 @@ export class MainPage implements AfterViewInit, OnDestroy, OnInit {
     }
 
     loadData$(): Observable<void> {
+        // The objects an unverified upload created must not come back as
+        // downloaded data before the attempt is checked on the send screen.
+        if (this.dataService.hasUnresolvedUpload()) {
+            void this.presentToast(
+                this.translate.instant('MAIN.DOWNLOAD_UPLOAD_UNRESOLVED')
+            )
+            return EMPTY
+        }
         this.mapService.setIsDownloading(true)
         this.alertService.displayToolTipRefreshData = false
 
@@ -915,7 +923,13 @@ export class MainPage implements AfterViewInit, OnDestroy, OnInit {
 
                 catchError((error: unknown) => {
                     console.error(error)
-                    void this.presentToast(this.getErrorMessage(error))
+                    void this.presentToast(
+                        error instanceof UploadUnresolvedError
+                            ? this.translate.instant(
+                                  'MAIN.DOWNLOAD_UPLOAD_UNRESOLVED'
+                              )
+                            : this.getErrorMessage(error)
+                    )
                     return EMPTY
                 }),
                 finalize(() => this.mapService.setIsDownloading(false))

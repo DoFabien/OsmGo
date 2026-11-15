@@ -43,6 +43,7 @@
         "WHAT_ITEM": "どれですか？",
         "SELECT_ITEM_AT_LOCATION": "この場所にあるオブジェクトを選択してください。",
         "LOAD_BBOX": "データを読み込みますか？",
+        "DOWNLOAD_UPLOAD_UNRESOLVED": "アップロードが完了していないか、まだ確認されていません。アップロード画面を開いて解決してから、もう一度ダウンロードしてください。",
         "STARTUP": {
             "TITLE": "Osm Go! を起動できませんでした",
             "REQUIRED_RESOURCE_FAILED": "アプリに必要なリソースを読み込めませんでした。接続を確認してから、もう一度お試しください。",

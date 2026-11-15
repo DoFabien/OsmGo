@@ -43,6 +43,7 @@
         "WHAT_ITEM": "Which?",
         "SELECT_ITEM_AT_LOCATION": "Select the object at this location.",
         "LOAD_BBOX": "Load data?",
+        "DOWNLOAD_UPLOAD_UNRESOLVED": "An upload is not finished or not verified yet. Open the upload screen to settle it, then download again.",
         "STARTUP": {
             "TITLE": "Osm Go! could not start",
             "REQUIRED_RESOURCE_FAILED": "A required application resource could not be loaded. Check your connection, then try again.",

@@ -43,6 +43,7 @@
     "WHAT_ITEM": "Title of the dialog shown when several map objects overlap at the tapped point. Very short question.",
     "SELECT_ITEM_AT_LOCATION": "Instruction under the title in the dialog listing overlapping objects; the user taps one row to select it. \"Object\" = OpenStreetMap feature (point of interest, building, etc.).",
     "LOAD_BBOX": "Toast shown on the map suggesting to download OpenStreetMap data for the visible area (bbox = bounding box). Its action button (SHARED.OK) triggers the download. Short question.",
+    "DOWNLOAD_UPLOAD_UNRESOLVED": "Toast shown on the map when the user asks to download OpenStreetMap data while a previous upload to OpenStreetMap is still running, or was interrupted and has not been checked yet. The upload screen is the screen that lists the pending changes and sends them. Two short sentences.",
     "STARTUP": {
       "TITLE": "Heading of the full-screen error shown when the app fails to start (local data or a required resource cannot be loaded). Followed by one of the explanatory messages below.",
       "REQUIRED_RESOURCE_FAILED": "Error message under the startup error heading when a file the app needs (e.g. preset or translation data) failed to load. \"Resource\" = app file, not a map resource. Tells the user to retry.",
