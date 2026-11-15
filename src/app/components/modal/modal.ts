@@ -972,15 +972,37 @@ export class ObjectEditorContentComponent {
             if (tag.preset) delete tag.preset
         }
 
+        // `building=*` means any value: the object keeps the one it has, else
+        // it gets the value the category adds, else yes; never a literal `*`
+        const wildcardKeys = new Set<string>()
         const newTagsKeys = Object.keys(newTagConfig.tags)
         const newTagsToAdd = Object.entries(newTagConfig.tags).map(
-            ([key, value]) => ({ key, value })
+            ([key, value]) => {
+                if (String(value).trim() !== '*') return { key, value }
+                wildcardKeys.add(key)
+                const current = String(
+                    this.tags.find((tag) => tag.key === key)?.value ?? ''
+                ).trim()
+                const added = String(newTagConfig.addTags?.[key] ?? '').trim()
+                const fallback = added && added !== '*' ? added : 'yes'
+                return {
+                    key,
+                    value: current && current !== '*' ? current : fallback,
+                }
+            }
         )
         copyTags = copyTags.filter((tag) => !newTagsKeys.includes(tag.key))
         copyTags = [...newTagsToAdd, ...copyTags]
 
         if (newTagConfig.addTags) {
-            copyTags = this.addTags(newTagConfig.addTags, copyTags)
+            copyTags = this.addTags(
+                Object.fromEntries(
+                    Object.entries(newTagConfig.addTags).filter(
+                        ([key]) => !wildcardKeys.has(key)
+                    )
+                ),
+                copyTags
+            )
         }
 
         this.tagsState.set(copyTags)

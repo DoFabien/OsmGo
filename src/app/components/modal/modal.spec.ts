@@ -885,6 +885,47 @@ describe('ObjectEditorContentComponent', () => {
             expect(page.feature.properties.tags).toEqual({ building: 'house' })
         })
 
+        it.each([
+            [
+                'historic/building',
+                { building: 'church' },
+                { historic: 'building', building: 'church' },
+            ],
+            [
+                'highway/steps/conveying',
+                { highway: 'steps' },
+                { highway: 'steps', conveying: 'yes' },
+            ],
+            [
+                'railway/preserved',
+                { railway: 'narrow_gauge' },
+                { railway: 'narrow_gauge', 'railway:preserved': 'yes' },
+            ],
+            [
+                'railway/preserved',
+                { building: 'yes' },
+                {
+                    railway: 'rail',
+                    'railway:preserved': 'yes',
+                    building: 'yes',
+                },
+            ],
+        ])(
+            'never writes the wildcard of the %s category',
+            (categoryId, tags, expected) => {
+                const { page } = createCatalogPage(tags)
+                const category = catalogTags.tags.find(
+                    (tag) => tag.id === categoryId
+                )
+                if (!category) throw new Error(`Missing ${categoryId}.`)
+
+                page.applyPrimaryTagSelection(structuredClone(category))
+                page.pushTagsToFeature()
+
+                expect(page.feature.properties.tags).toEqual(expected)
+            }
+        )
+
         it('keeps a tag of the old category that the new one adds again', () => {
             const { page } = createCatalogPage({
                 amenity: 'pharmacy',
