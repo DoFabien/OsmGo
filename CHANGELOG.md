@@ -29,7 +29,6 @@
 ### Removed
 
 - Background imagery is limited to aerial photos; map-style layers (cadastre, topographic maps, OSM renderings, quality-assurance layers) are no longer offered.
-- Remembered fields can be pasted on a new object only, no longer on an existing one.
 - The exact date of the last edit and the "last survey" line are no longer shown in the object details.
 
 ### Fixed
