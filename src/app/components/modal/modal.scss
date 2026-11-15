@@ -58,9 +58,12 @@
 
 .field-memory-actions {
     display: flex;
+    // the grid row of the editor does not follow a second line of buttons
+    // without an explicit content height
+    height: max-content;
     min-height: 44px;
+    flex-wrap: wrap;
     gap: 8px;
-    overflow-x: auto;
 
     &:empty {
         display: none;
@@ -70,10 +73,18 @@
         flex: 0 0 auto;
     }
 
+    // The label carries the category name: it takes the next line when it
+    // does not fit beside the first button, and grows instead of being cut
+    // when it is longer than the line.
     .restore-fields-action {
+        height: auto;
         min-height: 44px;
+        max-width: 100%;
+        padding-block: 6px;
         flex: 1 1 auto;
         justify-content: flex-start;
+        line-height: 1.25;
+        text-align: start;
         white-space: normal;
     }
 }
