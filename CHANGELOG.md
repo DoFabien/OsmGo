@@ -24,7 +24,7 @@
 - Check dates use `check_date` by default; an object keeps the key it already has (`survey:date` or `check_date`).
 - "Delete cache" and the development server switch ask for confirmation and list the pending edits.
 - Translate the interface with an AI model from context notes, instead of POEditor.
-- Android: require Android 7.0 (API 24), target API 36, and disable automatic device backup.
+- Android: require Android 7.0 (API 24) and OpenGL ES 3.0, target API 36, and disable automatic device backup.
 
 ### Removed
 
