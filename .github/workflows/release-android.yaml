@@ -45,6 +45,8 @@ jobs:
                       exit 1
                   fi
 
+                  ./scripts/changelog-section.sh "${GITHUB_REF_NAME}" >/dev/null
+
     build:
         name: Build signed release artifacts
         needs: validate-tag
@@ -140,10 +142,15 @@ jobs:
                           dist/android/* \
                           --clobber
                   else
+                      # The CHANGELOG section is the release notes; GitHub
+                      # appends the generated "Full Changelog" link.
+                      notes_file="${RUNNER_TEMP}/release-notes.md"
+                      ./scripts/changelog-section.sh "${GITHUB_REF_NAME}" >"${notes_file}"
                       gh release create \
                           "${GITHUB_REF_NAME}" \
                           dist/android/* \
                           --verify-tag \
+                          --notes-file "${notes_file}" \
                           --generate-notes \
                           --title "OsmGo ${GITHUB_REF_NAME}"
                   fi
