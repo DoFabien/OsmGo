@@ -76,6 +76,7 @@ docker run --rm \
     --env "OSMGO_BUILD_BRANCH=${BUILD_BRANCH}" \
     --env "OSMGO_BUILD_DATE=${BUILD_DATE}" \
     --env "OSMGO_BUILD_SHA=${BUILD_SHA}" \
+    --env OSMGO_VERSION_CODE \
     --env "ANDROID_KEYSTORE_PATH=${CONTAINER_KEYSTORE_PATH}" \
     --env ANDROID_KEYSTORE_PASSWORD \
     --env ANDROID_KEY_ALIAS \

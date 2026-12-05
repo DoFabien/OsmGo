@@ -38,6 +38,18 @@ tar \
 
 cd "${WORK_DIR}"
 
+# A develop build for the Play internal track gets its own version code; only
+# this copy changes, and every later check reads the same file.
+if [[ -n "${OSMGO_VERSION_CODE:-}" ]]; then
+    if [[ ! "${OSMGO_VERSION_CODE}" =~ ^[1-9][0-9]{0,9}$ ]] ||
+        ((OSMGO_VERSION_CODE > 2100000000)); then
+        echo "OSMGO_VERSION_CODE must be an integer from 1 to 2100000000." >&2
+        exit 1
+    fi
+    sed -i "s/^VERSION_CODE=.*/VERSION_CODE=${OSMGO_VERSION_CODE}/" \
+        android/version.properties
+fi
+
 export HUSKY=0
 
 npm ci

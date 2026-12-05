@@ -96,7 +96,7 @@ fix/<topic> or chore/<topic> from develop
     -> pull request to develop
 
 release/<version> from develop
-    -> version, versionCode, changelog, and release notes only
+    -> version, versionCode, changelog, optional Play "What's new", and release notes only
     -> merge --no-ff to main
     -> tag <version>
     -> merge --no-ff main back to develop
@@ -209,13 +209,60 @@ Create `release/X.Y.Z` from `develop`. A release branch contains only:
 
 - `version` in `package.json`;
 - a strictly increasing `VERSION_CODE` in `android/version.properties`, set to the current Unix time by `npm run android:version-code`;
-- changelog and release notes.
+- changelog and release notes;
+- optionally, the Google Play "What's new" texts in `distribution/whatsnew/X.Y.Z/` (see [its README](distribution/whatsnew/README.md)).
 
 Before merging, run the complete checks, build the signed Docker artifacts, compare the signing certificate SHA-256 fingerprint with the existing Play application, and test an upgrade from version 1.7.0 without losing pending data.
 
-Merge the release branch to `main`, create the matching `X.Y.Z` tag, then merge `main` back into `develop`. The tag workflow checks that `CHANGELOG.md` has a `# X.Y.Z` section, builds the same signed artifacts, and publishes the GitHub Release with that section as its notes and the APK, AAB, checksums, and metadata attached. Upload the AAB to the Play internal track manually and validate the update before a progressive production rollout.
+Merge the release branch to `main`, create the matching `X.Y.Z` tag, then merge `main` back into `develop`. The tag workflow checks that `CHANGELOG.md` has a `# X.Y.Z` section and that the "What's new" texts, if any, are valid, builds the same signed artifacts, and publishes the GitHub Release with that section as its notes and the APK, AAB, checksums, and metadata attached. It then releases that AAB, after checking its checksum, to **every Google Play production user**, with the "What's new" texts. A tag on `main` is therefore a production release: test the version on the internal track first.
 
-For a web rollback, revert the faulty commit on `main`; Cloudflare then deploys the reverted state. Merge the rollback back to `develop`. For Android, stop the Play rollout and publish a corrected patch with a higher `VERSION_CODE`. Do not reuse, move, or delete a published release tag, and do not attempt to roll back Play with an older AAB.
+Every push to `develop` builds the app signed with the release key and releases it to the Play **internal testing** track, named `X.Y.Z-dev.<commit>`. Each develop build gets the build time as its version code, above the committed release code, so testers always receive the latest build; production users never see it.
+
+Until Google Play access is configured, both workflows skip Google Play with a warning and the AAB is uploaded by hand. If a Play upload fails after the GitHub Release is published, fix the cause, then re-run only the failed job.
+
+For a web rollback, revert the faulty commit on `main`; Cloudflare then deploys the reverted state. Merge the rollback back to `develop`. For Android, halt the release in the Play Console and publish a corrected patch with a higher `VERSION_CODE`. Do not reuse, move, or delete a published release tag, and do not attempt to roll back Play with an older AAB.
+
+### Google Play access
+
+The workflows sign in to Google with GitHub's OIDC token through Workload Identity Federation: there is no Google key to store or rotate. Set it up once, with `gcloud` and a Google Cloud project of your own:
+
+```sh
+PROJECT_ID=your-project-id
+SERVICE_ACCOUNT="osmgo-play-upload@${PROJECT_ID}.iam.gserviceaccount.com"
+
+gcloud services enable androidpublisher.googleapis.com iamcredentials.googleapis.com sts.googleapis.com \
+    --project "${PROJECT_ID}"
+gcloud iam service-accounts create osmgo-play-upload \
+    --project "${PROJECT_ID}" --display-name "OsmGo Play upload"
+gcloud iam workload-identity-pools create github \
+    --project "${PROJECT_ID}" --location global --display-name "GitHub Actions"
+gcloud iam workload-identity-pools providers create-oidc osmgo \
+    --project "${PROJECT_ID}" --location global --workload-identity-pool github \
+    --issuer-uri https://token.actions.githubusercontent.com \
+    --attribute-mapping "google.subject=assertion.sub,attribute.repository=assertion.repository" \
+    --attribute-condition "assertion.repository == 'DoFabien/OsmGo'"
+
+PROJECT_NUMBER="$(gcloud projects describe "${PROJECT_ID}" --format 'value(projectNumber)')"
+# Only jobs running in these two environments may act as the service account.
+for ENVIRONMENT in android-release android-internal; do
+    gcloud iam service-accounts add-iam-policy-binding "${SERVICE_ACCOUNT}" \
+        --project "${PROJECT_ID}" --role roles/iam.workloadIdentityUser \
+        --member "principal://iam.googleapis.com/projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/github/subject/repo:DoFabien/OsmGo:environment:${ENVIRONMENT}"
+done
+```
+
+In the Play Console, open **Users and permissions**, invite the service account email, and grant it, for OsmGo only, **Release to production, exclude devices, and use Play App Signing** and **Release apps to testing tracks**. Do not grant account-wide permissions.
+
+The GitHub environments hold the signing key and these accesses:
+
+- `android-release`, tags `X.Y.Z` only: production releases;
+- `android-internal`, the `develop` branch only: internal test builds.
+
+Each one needs the secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`, and the variables:
+
+- `ANDROID_CERT_SHA256`: the SHA-256 fingerprint of the signing certificate;
+- `GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER`: `projects/<PROJECT_NUMBER>/locations/global/workloadIdentityPools/github/providers/osmgo`;
+- `GOOGLE_PLAY_SERVICE_ACCOUNT`: the service account email.
 
 ## Linux file watcher limit
 
