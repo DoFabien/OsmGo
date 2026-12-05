@@ -1,3 +1,9 @@
+# 2.0.1
+
+### Changed
+
+- Android releases are uploaded automatically to the Google Play internal testing track, with optional "What's new" texts; promotion to production stays manual.
+
 # 2.0.0
 
 ### Added
