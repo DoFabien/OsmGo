@@ -96,7 +96,7 @@ fix/<topic> or chore/<topic> from develop
     -> pull request to develop
 
 release/<version> from develop
-    -> version, versionCode, changelog, Play "What's new", and release notes only
+    -> version, versionCode, changelog, optional Play "What's new", and release notes only
     -> merge --no-ff to main
     -> tag <version>
     -> merge --no-ff main back to develop
@@ -210,13 +210,13 @@ Create `release/X.Y.Z` from `develop`. A release branch contains only:
 - `version` in `package.json`;
 - a strictly increasing `VERSION_CODE` in `android/version.properties`, set to the current Unix time by `npm run android:version-code`;
 - changelog and release notes;
-- the Google Play "What's new" texts in `distribution/whatsnew/X.Y.Z/` (see [its README](distribution/whatsnew/README.md)).
+- optionally, the Google Play "What's new" texts in `distribution/whatsnew/X.Y.Z/` (see [its README](distribution/whatsnew/README.md)).
 
 Before merging, run the complete checks, build the signed Docker artifacts, compare the signing certificate SHA-256 fingerprint with the existing Play application, and test an upgrade from version 1.7.0 without losing pending data.
 
-Merge the release branch to `main`, create the matching `X.Y.Z` tag, then merge `main` back into `develop`. The tag workflow checks that `CHANGELOG.md` has a `# X.Y.Z` section and that the "What's new" texts are valid, builds the same signed artifacts, and publishes the GitHub Release with that section as its notes and the APK, AAB, checksums, and metadata attached. It then uploads that AAB, after checking its checksum, to the Play **internal** testing track with the "What's new" texts. Validate the update from the internal track, then promote it by hand in the Play Console with a progressive production rollout; the workflow never publishes beyond the internal track.
+Merge the release branch to `main`, create the matching `X.Y.Z` tag, then merge `main` back into `develop`. The tag workflow checks that `CHANGELOG.md` has a `# X.Y.Z` section and that the "What's new" texts, if any, are valid, builds the same signed artifacts, and publishes the GitHub Release with that section as its notes and the APK, AAB, checksums, and metadata attached. It then uploads that AAB, after checking its checksum, to the Play **internal** testing track with the "What's new" texts. Validate the update from the internal track, then promote it by hand in the Play Console with a progressive production rollout; the workflow never publishes beyond the internal track.
 
-If the Play upload fails, the GitHub Release is already published: fix the cause, then re-run only the failed job.
+Until Google Play access is configured, the upload is skipped with a warning and the AAB is uploaded by hand. If the Play upload fails, the GitHub Release is already published: fix the cause, then re-run only the failed job.
 
 ### Google Play access
 

@@ -1,11 +1,12 @@
 // Google Play release helpers, used by the release-android workflow:
 //
 //   node scripts/google-play.mjs check-whats-new X.Y.Z
-//       Validates distribution/whatsnew/X.Y.Z/<language>.txt.
+//       Validates distribution/whatsnew/X.Y.Z/<language>.txt, if present.
 //
 //   GOOGLE_PLAY_ACCESS_TOKEN=... \
 //   node scripts/google-play.mjs upload-internal X.Y.Z path/to/osmgo-X.Y.Z.aab
-//       Uploads the bundle to the internal testing track with those texts.
+//       Uploads the bundle to the internal testing track, with those texts
+//       when the version has some.
 //
 // Only Node built-ins are used, so the workflow runs it without npm ci.
 // Promotion beyond the internal track stays a manual Play Console action.
@@ -17,7 +18,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 export const PACKAGE_NAME = 'fr.dogeo.osmgo'
 export const INTERNAL_TRACK = 'internal'
-export const REQUIRED_LANGUAGES = ['en-US', 'fr-FR']
 export const MAX_WHATS_NEW_LENGTH = 500
 export const PLAY_API_ROOT = 'https://androidpublisher.googleapis.com'
 
@@ -31,15 +31,18 @@ const LANGUAGE_FILE = /^([a-z]{2,3}(?:-[A-Z]{2})?)\.txt$/
 
 /**
  * Reads the "What's new" texts of a version, one file per Play language.
- * Throws when the folder, a required language or a text is missing, or when
- * a text is longer than Google Play accepts.
+ * They are optional: a version without a folder has none. Throws when a file
+ * is misnamed, empty, or longer than Google Play accepts.
  * @returns {{ language: string, text: string }[]}
  */
 export function readWhatsNew(version, root = whatsNewRoot) {
     const directory = path.join(root, version)
     const shown = path.relative(repositoryDir, directory) || directory
-    if (!existsSync(directory) || !statSync(directory).isDirectory()) {
-        throw new Error(`Missing the "What's new" folder ${shown}.`)
+    if (!existsSync(directory)) {
+        return []
+    }
+    if (!statSync(directory).isDirectory()) {
+        throw new Error(`${shown} must be a folder.`)
     }
 
     const notes = []
@@ -50,10 +53,11 @@ export function readWhatsNew(version, root = whatsNewRoot) {
                 `Unexpected file ${shown}/${fileName}: use <language>.txt, such as en-US.txt.`
             )
         }
-        const text = readFileSync(path.join(directory, fileName), 'utf8')
-            .replace(/^﻿/, '')
-            .replace(/\r\n/g, '\n')
-            .trim()
+        let text = readFileSync(path.join(directory, fileName), 'utf8')
+        if (text.charCodeAt(0) === 0xfeff) {
+            text = text.slice(1)
+        }
+        text = text.replace(/\r\n/g, '\n').trim()
         if (!text) {
             throw new Error(`${shown}/${fileName} is empty.`)
         }
@@ -65,15 +69,6 @@ export function readWhatsNew(version, root = whatsNewRoot) {
             )
         }
         notes.push({ language: match[1], text })
-    }
-
-    const missing = REQUIRED_LANGUAGES.filter(
-        (language) => !notes.some((note) => note.language === language)
-    )
-    if (missing.length > 0) {
-        throw new Error(
-            `${shown} needs ${missing.map((language) => `${language}.txt`).join(' and ')}.`
-        )
     }
     return notes
 }
@@ -162,7 +157,7 @@ export async function uploadToInternalTrack({
                         name: version,
                         versionCodes: [String(uploaded.versionCode)],
                         status: 'completed',
-                        releaseNotes,
+                        ...(releaseNotes?.length ? { releaseNotes } : {}),
                     },
                 ],
             },
@@ -186,6 +181,9 @@ async function main([command, version, bundlePath]) {
     }
     const releaseNotes = readWhatsNew(version)
     if (command === 'check-whats-new') {
+        if (releaseNotes.length === 0) {
+            console.log(`No "What's new" texts for ${version}.`)
+        }
         for (const { language, text } of releaseNotes) {
             console.log(`${language}: ${[...text].length} characters`)
         }

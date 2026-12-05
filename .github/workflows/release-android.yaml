@@ -181,13 +181,21 @@ jobs:
               with:
                   node-version-file: .nvmrc
 
+            # Until Google Play access is set up, the release still succeeds
+            # and the upload is skipped with a warning; half a setup fails.
             - name: Check the Google Cloud configuration
+              id: configuration
               shell: bash
               env:
                   GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER }}
                   GOOGLE_PLAY_SERVICE_ACCOUNT: ${{ vars.GOOGLE_PLAY_SERVICE_ACCOUNT }}
               run: |
                   set -euo pipefail
+                  if [[ -z "${GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER}" && -z "${GOOGLE_PLAY_SERVICE_ACCOUNT}" ]]; then
+                      echo "::warning::Google Play access is not configured; upload the AAB by hand. See CONTRIBUTING.md."
+                      echo "configured=false" >>"${GITHUB_OUTPUT}"
+                      exit 0
+                  fi
                   for variable_name in \
                       GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER \
                       GOOGLE_PLAY_SERVICE_ACCOUNT; do
@@ -196,9 +204,11 @@ jobs:
                           exit 1
                       fi
                   done
+                  echo "configured=true" >>"${GITHUB_OUTPUT}"
 
             # Upload exactly the bundle the GitHub Release published.
             - name: Download the published bundle
+              if: steps.configuration.outputs.configured == 'true'
               shell: bash
               env:
                   GH_TOKEN: ${{ github.token }}
@@ -214,6 +224,7 @@ jobs:
                   grep " osmgo-${GITHUB_REF_NAME}.aab\$" SHA256SUMS | sha256sum --check --strict
 
             - name: Authenticate to Google Cloud
+              if: steps.configuration.outputs.configured == 'true'
               id: google
               uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
               with:
@@ -225,6 +236,7 @@ jobs:
                   create_credentials_file: false
 
             - name: Upload to the internal track
+              if: steps.configuration.outputs.configured == 'true'
               shell: bash
               env:
                   GOOGLE_PLAY_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}

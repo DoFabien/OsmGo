@@ -31,7 +31,7 @@ function writeVersion(version, files) {
 try {
     // "What's new" validation.
     writeVersion('1.0.0', {
-        'en-US.txt': '﻿  Faster map.\r\n\r\n',
+        'en-US.txt': `${String.fromCharCode(0xfeff)}  Faster map.\r\n\r\n`,
         'fr-FR.txt': `${'é'.repeat(MAX_WHATS_NEW_LENGTH)}\n`,
         'de-DE.txt': 'Schnellere Karte.',
     })
@@ -41,10 +41,12 @@ try {
         { language: 'fr-FR', text: 'é'.repeat(MAX_WHATS_NEW_LENGTH) },
     ])
 
-    assert.throws(() => readWhatsNew('9.9.9', temporary), /Missing/)
-
+    // The texts are optional, in any number of languages.
+    assert.deepEqual(readWhatsNew('9.9.9', temporary), [])
     writeVersion('1.0.1', { 'en-US.txt': 'Fix.' })
-    assert.throws(() => readWhatsNew('1.0.1', temporary), /fr-FR\.txt/)
+    assert.deepEqual(readWhatsNew('1.0.1', temporary), [
+        { language: 'en-US', text: 'Fix.' },
+    ])
 
     writeVersion('1.0.2', {
         'en-US.txt': 'x'.repeat(MAX_WHATS_NEW_LENGTH + 1),
@@ -207,6 +209,28 @@ try {
                 },
             ],
         })
+    })
+
+    // A version without texts is uploaded without release notes.
+    await withPlayApi({}, async (apiRoot, requests) => {
+        await uploadToInternalTrack({
+            accessToken: 'token-1',
+            bundlePath,
+            version: '9.9.9',
+            releaseNotes: readWhatsNew('9.9.9', temporary),
+            apiRoot,
+        })
+        const track = requests.find(({ path: requestPath }) =>
+            requestPath.endsWith('/tracks/internal')
+        )
+        assert.deepEqual(JSON.parse(track.body.toString()).releases, [
+            {
+                name: '9.9.9',
+                versionCodes: ['1796489108'],
+                status: 'completed',
+            },
+        ])
+        assert.equal(requests.at(-1).path.endsWith(':commit'), true)
     })
 
     // A refused commit deletes the edit and reports the Play error.
