@@ -213,7 +213,7 @@ Create `release/X.Y.Z` from `develop`. A release branch contains only:
 
 Before merging, run the complete checks, build the signed Docker artifacts, compare the signing certificate SHA-256 fingerprint with the existing Play application, and test an upgrade from version 1.7.0 without losing pending data.
 
-Merge the release branch to `main`, create the matching `X.Y.Z` tag, then merge `main` back into `develop`. The tag workflow builds the same signed artifacts and attaches the APK, AAB, checksums, and metadata to the GitHub Release. Upload the AAB to the Play internal track manually and validate the update before a progressive production rollout.
+Merge the release branch to `main`, create the matching `X.Y.Z` tag, then merge `main` back into `develop`. The tag workflow checks that `CHANGELOG.md` has a `# X.Y.Z` section, builds the same signed artifacts, and publishes the GitHub Release with that section as its notes and the APK, AAB, checksums, and metadata attached. Upload the AAB to the Play internal track manually and validate the update before a progressive production rollout.
 
 For a web rollback, revert the faulty commit on `main`; Cloudflare then deploys the reverted state. Merge the rollback back to `develop`. For Android, stop the Play rollout and publish a corrected patch with a higher `VERSION_CODE`. Do not reuse, move, or delete a published release tag, and do not attempt to roll back Play with an older AAB.
 
