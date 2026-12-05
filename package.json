@@ -80,7 +80,7 @@
     "@turf/point-on-feature": "7.3.5",
     "fast-xml-parser": "5.10.1",
     "localforage": "1.10.0",
-    "maplibre-gl": "6.17.0",
+    "maplibre-gl": "6.21.0",
     "martinez-polygon-clipping": "0.8.1",
     "material-symbols": "0.45.10",
     "rxjs": "7.8.2",
