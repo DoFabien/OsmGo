@@ -56,8 +56,22 @@ docker build \
     --tag "${IMAGE_NAME}" \
     "${REPOSITORY_DIR}"
 
+# The build runs with the host UID, which the image does not know on most hosts
+# (1001 on GitHub runners), and the Capacitor CLI calls os.userInfo(), which
+# fails without a passwd entry. A read-only copy of the image's /etc/passwd with
+# that user added gives every program a real user, while /etc/passwd stays
+# unwritable in the container. LD_PRELOAD with nss_wrapper hangs Chromium.
+readonly PASSWD_FILE="$(mktemp)"
+trap 'rm -f "${PASSWD_FILE}"' EXIT
+docker run --rm --entrypoint cat "${IMAGE_NAME}" /etc/passwd >"${PASSWD_FILE}"
+if ! cut -d: -f3 "${PASSWD_FILE}" | grep -qx "$(id -u)"; then
+    echo "osmgo-build:x:$(id -u):$(id -g)::/tmp/home:/bin/bash" >>"${PASSWD_FILE}"
+fi
+chmod 0644 "${PASSWD_FILE}"
+
 docker run --rm \
     --user "$(id -u):$(id -g)" \
+    --mount "type=bind,source=${PASSWD_FILE},target=/etc/passwd,readonly" \
     --env HOME=/tmp/home \
     --env "OSMGO_BUILD_BRANCH=${BUILD_BRANCH}" \
     --env "OSMGO_BUILD_DATE=${BUILD_DATE}" \

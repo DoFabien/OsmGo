@@ -1,7 +1,0 @@
-{
-  "name": "Osm Go!",
-  "integrations": {
-    "capacitor": {}
-  },
-  "type": "angular"
-}
