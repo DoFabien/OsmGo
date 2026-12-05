@@ -1,10 +1,20 @@
-import { Injectable, EventEmitter } from '@angular/core'
+import { Service } from '@angular/core'
+import { Subject } from 'rxjs'
 
-@Injectable({ providedIn: 'root' })
+@Service()
 export class AlertService {
-    eventNewAlert = new EventEmitter<string>()
-    eventDisplayToolTipRefreshData = new EventEmitter<void>()
+    private readonly newAlertSubject = new Subject<string>()
+    readonly newAlert$ = this.newAlertSubject.asObservable()
+    private readonly displayRefreshTooltipSubject = new Subject<void>()
+    readonly displayRefreshTooltip$ =
+        this.displayRefreshTooltipSubject.asObservable()
     displayToolTipRefreshData: boolean = false
 
-    constructor() {}
+    showAlert(message: string): void {
+        this.newAlertSubject.next(message)
+    }
+
+    requestRefreshTooltip(): void {
+        this.displayRefreshTooltipSubject.next()
+    }
 }

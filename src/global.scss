@@ -1,23 +1,56 @@
-// http://ionicframework.com/docs/theming/
-@import '~@ionic/angular/css/core.css';
-@import '~@ionic/angular/css/normalize.css';
-@import '~@ionic/angular/css/structure.css';
-@import '~@ionic/angular/css/typography.css';
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
 
-@import '~@ionic/angular/css/padding.css';
-@import '~@ionic/angular/css/float-elements.css';
-@import '~@ionic/angular/css/text-alignment.css';
-@import '~@ionic/angular/css/text-transformation.css';
-@import '~@ionic/angular/css/flex-utils.css';
+html,
+body,
+app-root {
+    width: 100%;
+    min-height: 100%;
+}
+
+html,
+body {
+    overscroll-behavior-y: none;
+}
 
 .maplibre-ctrl-logo {
     display: none !important;
 }
-.menu-content-overlay {
-    z-index: -2 !important;
+
+.favorite-icon {
+    font-variation-settings: 'FILL' 1;
 }
-.show-menu {
-    z-index: 1000;
+
+// Angular Material aligns icon buttons on the text baseline and offsets icons
+// inside labelled buttons towards the leading edge. Keep every icon on a true
+// geometric centre instead, regardless of the button size.
+.mat-mdc-button-base {
+    --mat-button-filled-icon-offset: 0;
+    --mat-button-outlined-icon-offset: 0;
+    --mat-button-protected-icon-offset: 0;
+    --mat-button-text-icon-offset: 0;
+    --mat-button-tonal-icon-offset: 0;
+}
+
+button.mat-mdc-icon-button.mat-mdc-button-base {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    line-height: 1;
+
+    > .mat-icon {
+        display: block;
+        margin: 0;
+        line-height: 1;
+    }
+}
+
+.cdk-overlay-container .cdk-overlay-dark-backdrop {
+    background: var(--osmgo-backdrop);
 }
 
 .positionMarkersSize {
@@ -34,30 +67,21 @@
     text-align: center;
 }
 
-// scale
-// .maplibregl-ctrl-bottom-left .maplibregl-ctrl {
-//     float: none !important;
-//     margin: auto !important;
-//     margin-left: auto ;
-//     margin-right: auto;
-// }
-
 .maplibregl-ctrl-bottom-left {
     width: 100%;
-}
-
-.dialog-multi-features .modal-wrapper {
-    height: 80%;
-    width: 90%;
-    margin: auto;
-    // height: 20%;
-    // top: 80%;
-    // position: absolute;
-    // display: block;
-    // padding: 20% 10%  !important;
 }
 
 // Fix for Maplibre attribution "i" button
 .maplibregl-ctrl-attrib {
     box-sizing: unset;
+}
+
+// Messages shown at the top open under the map buttons instead of covering them.
+.mat-mdc-snack-bar-container.osmgo-snackbar-top {
+    margin-top: calc(max(14px, env(safe-area-inset-top)) + 64px);
+}
+
+// Messages of screens with a fixed action bar stay above it, not on its buttons.
+.mat-mdc-snack-bar-container.osmgo-snackbar-above-footer {
+    margin-bottom: calc(env(safe-area-inset-bottom) + 84px);
 }

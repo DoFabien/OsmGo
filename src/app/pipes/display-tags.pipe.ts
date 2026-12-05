@@ -1,19 +1,23 @@
-import { Pipe, PipeTransform } from '@angular/core'
+import { Pipe, type PipeTransform } from '@angular/core'
 
 @Pipe({
     name: 'displayTags',
 })
 export class DisplayTagsPipe implements PipeTransform {
-    transform(tags: any, ...args: any[]): any {
+    transform(
+        tags: Record<
+            string,
+            string | number | boolean | null | undefined
+        > | null
+    ): string | undefined {
         if (!tags) {
             return
         }
-        let results = []
-        for (let v in tags) {
-            results = [...results, `${v}=${tags[v]}`]
+        const results: string[] = []
+        for (const v in tags) {
+            results.push(`${v}=${tags[v]}`)
         }
 
-        // console.log( tags)
         return results.join(' & ')
     }
 }

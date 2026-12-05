@@ -1,0 +1,335 @@
+<section
+    class="object-sheet"
+    [class.object-sheet--embedded]="isEditing()"
+    [attr.data-sheet-mode]="mode()"
+    data-testid="selected-object-sheet"
+    [attr.aria-label]="'MAIN.SELECTION.SELECTED_OBJECT' | translate"
+    [style.transform]="'translateY(' + dragOffset() + 'px)'"
+    (touchstart)="onSheetTouchStart($event)"
+    (touchend)="onSheetTouchEnd($event)"
+    (touchcancel)="onSheetTouchCancel()"
+>
+    @if (isEditing()) {
+    <div class="embedded-editor" [class.is-hidden]="categoryOpen()">
+        @switch (selection().type) { @case ('Create') {
+        <app-object-editor-content
+            #editor
+            type="Create"
+            [data]="selection().geojson"
+            [newPosition]="selection().newPosition ?? false"
+            [baselineTags]="selection().baselineTags"
+            [origineData]="selection().origineData"
+            (dismissed)="handleEditorDismissed($event)"
+            (categoryRequested)="openCategory()"
+        ></app-object-editor-content>
+        } @case ('Update') {
+        <app-object-editor-content
+            #editor
+            type="Update"
+            [data]="selection().geojson"
+            [newPosition]="selection().newPosition ?? false"
+            [baselineTags]="selection().baselineTags"
+            [origineData]="selection().origineData"
+            (dismissed)="handleEditorDismissed($event)"
+            (categoryRequested)="openCategory()"
+        ></app-object-editor-content>
+        } }
+    </div>
+    @if (categoryOpen()) {
+    <div class="embedded-category">
+        <modal-primary-tag
+            [tagConfig]="categoryTagConfig()"
+            [geometryType]="categoryGeometry()"
+            [embedded]="true"
+            (completed)="handleCategoryCompleted($event)"
+        ></modal-primary-tag>
+    </div>
+    } } @else {
+    <button
+        type="button"
+        class="sheet-handle"
+        [attr.aria-label]="'MAIN.SELECTION.RESIZE_PANEL' | translate"
+        [attr.aria-expanded]="level() === 'expanded'"
+        (click)="onHandleClick($event)"
+        (pointerdown)="onPointerDown($event)"
+        (pointermove)="onPointerMove($event)"
+        (pointerup)="onPointerUp($event)"
+        (pointercancel)="onPointerCancel()"
+    >
+        <span aria-hidden="true"></span>
+    </button>
+
+    @if (stackPosition(); as stack) {
+    <nav
+        class="stack-navigation"
+        [attr.aria-label]="'MAIN.SELECTION.STACK.LABEL' | translate"
+    >
+        <button
+            mat-icon-button
+            type="button"
+            data-testid="stack-previous"
+            [matTooltip]="'MAIN.SELECTION.STACK.PREVIOUS' | translate"
+            [attr.aria-label]="'MAIN.SELECTION.STACK.PREVIOUS' | translate"
+            (click)="stackStepRequested.emit(-1)"
+        >
+            <mat-icon fontSet="material-symbols-rounded" aria-hidden="true"
+                >chevron_left</mat-icon
+            >
+        </button>
+        <button
+            type="button"
+            class="stack-count"
+            data-testid="stack-count"
+            [matTooltip]="'MAIN.SELECTION.STACK.LIST' | translate"
+            [attr.aria-label]="
+                'MAIN.SELECTION.STACK.POSITION'
+                    | translate
+                        : { index: stack.index + 1, count: stack.count }
+            "
+            (click)="stackListRequested.emit()"
+        >
+            {{ stack.index + 1 }} / {{ stack.count }}
+        </button>
+        <button
+            mat-icon-button
+            type="button"
+            data-testid="stack-next"
+            [matTooltip]="'MAIN.SELECTION.STACK.NEXT' | translate"
+            [attr.aria-label]="'MAIN.SELECTION.STACK.NEXT' | translate"
+            (click)="stackStepRequested.emit(1)"
+        >
+            <mat-icon fontSet="material-symbols-rounded" aria-hidden="true"
+                >chevron_right</mat-icon
+            >
+        </button>
+    </nav>
+    }
+
+    <div class="object-header-actions">
+        <button
+            mat-icon-button
+            class="favorite-action"
+            type="button"
+            [class.is-active]="bookmarked()"
+            [matTooltip]="
+                (bookmarked()
+                    ? 'MAIN.SELECTION.REMOVE_BOOKMARK'
+                    : 'MAIN.SELECTION.ADD_BOOKMARK'
+                ) | translate
+            "
+            [attr.aria-label]="
+                (bookmarked()
+                    ? 'MAIN.SELECTION.REMOVE_BOOKMARK'
+                    : 'MAIN.SELECTION.ADD_BOOKMARK'
+                ) | translate
+            "
+            (click)="toggleBookmark()"
+        >
+            <mat-icon
+                class="favorite-icon"
+                fontSet="material-symbols-rounded"
+                aria-hidden="true"
+            >
+                favorite
+            </mat-icon>
+        </button>
+
+        <button
+            mat-icon-button
+            class="code-action"
+            type="button"
+            [class.is-active]="displayCode()"
+            [attr.aria-pressed]="displayCode()"
+            [matTooltip]="'A11Y.CODE' | translate"
+            [attr.aria-label]="'A11Y.CODE' | translate"
+            (click)="toggleCode()"
+        >
+            <mat-icon fontSet="material-symbols-rounded" aria-hidden="true"
+                >code</mat-icon
+            >
+        </button>
+    </div>
+
+    <header class="object-header">
+        <div
+            class="object-icon"
+            [style.background-color]="feature().properties.hexColor || null"
+            aria-hidden="true"
+        >
+            <app-icon
+                [icon]="feature().properties.icon"
+                [jsonSprites]="tagsService.jsonSprites()"
+                renderMode="svg"
+            ></app-icon>
+        </div>
+
+        <div class="object-identity">
+            <h1 [attr.data-title-size]="titleSize()">{{ title() }}</h1>
+            <p>{{ category() }}</p>
+        </div>
+    </header>
+
+    <section
+        class="object-metadata"
+        [attr.aria-label]="'MAIN.SELECTION.METADATA.LABEL' | translate"
+    >
+        <mat-icon fontSet="material-symbols-rounded" aria-hidden="true"
+            >history</mat-icon
+        >
+        @if (metadataTimestamp() !== 0) {
+        <p class="metadata-primary">
+            {{ metadataActionKey() | translate }} {{ metadataTimestamp() |
+            relativeTime: configService.config().languageUi: 'always' }} ·
+            <strong>{{ metadataAuthor() }}</strong>
+        </p>
+        <p class="metadata-secondary">
+            v{{ feature().properties.meta.version }}
+        </p>
+        } @else {
+        <p class="metadata-primary metadata-primary--pending">
+            {{ 'MAIN.SELECTION.METADATA.PENDING' | translate }} ·
+            <strong>{{ metadataAuthor() }}</strong>
+        </p>
+        }
+    </section>
+
+    <div class="sheet-content" cdkScrollable>
+        <app-alert
+            [tagConfig]="selectedTagConfig()"
+            [language]="configService.config().languageTags"
+            [countryCode]="configService.config().countryTags"
+            [canFix]="canFixDeprecated()"
+            (fixDeprecated)="fixDeprecated($event)"
+        ></app-alert>
+
+        @if (usedByWaysCount(); as count) {
+        <section class="sheet-notice sheet-notice--warning" role="status">
+            <mat-icon fontSet="material-symbols-rounded" aria-hidden="true"
+                >warning</mat-icon
+            >
+            <p>
+                {{ 'MODAL_SELECTED_ITEM.THIS_NODE_IS_USED_BY_A_WAY' | translate:
+                { count } }}
+            </p>
+        </section>
+        } @if (feature().properties.changeType) {
+        <section class="sheet-notice sheet-notice--pending" role="status">
+            <mat-icon fontSet="material-symbols-rounded" aria-hidden="true"
+                >pending_actions</mat-icon
+            >
+            <p>{{ 'MODAL_SELECTED_ITEM.WARN_NODE_EDITED' | translate }}</p>
+            <button
+                mat-button
+                type="button"
+                [disabled]="mapService.isProcessing()"
+                (click)="confirmCancelChange()"
+            >
+                <mat-icon fontSet="material-symbols-rounded" aria-hidden="true"
+                    >undo</mat-icon
+                >
+                {{ 'MAIN.SELECTION.REVERT_LOCAL' | translate }}
+            </button>
+        </section>
+        } @if (shouldShowSurveyCard()) {
+        <survey-card
+            [feature]="feature()"
+            [disabled]="mapService.isProcessing()"
+            [removable]="
+                feature().properties.type === 'node' ||
+                !!buildingTagsWithoutPlace()
+            "
+            (yes)="handleSurveyYes()"
+            (no)="handleSurveyNo()"
+        ></survey-card>
+        } @if (rows().length > 0) {
+        <dl class="object-facts" [class.object-facts--code]="displayCode()">
+            @for (row of rows(); track row.key) {
+            <div class="fact-row">
+                <mat-icon fontSet="material-symbols-rounded" aria-hidden="true"
+                    >{{ row.icon }}</mat-icon
+                >
+                <div>
+                    <dt>{{ row.label }}</dt>
+                    <dd>
+                        @if (row.isOpeningHours) {
+                        <app-opening-hours
+                            [openingHours]="row.value"
+                        ></app-opening-hours>
+                        } @else if (row.href) {
+                        <a
+                            [href]="row.href"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                        >
+                            {{ row.value }}
+                            <mat-icon
+                                fontSet="material-symbols-rounded"
+                                aria-hidden="true"
+                                >open_in_new</mat-icon
+                            >
+                        </a>
+                        } @else { {{ row.value }} }
+                    </dd>
+                </div>
+            </div>
+            }
+        </dl>
+        }
+    </div>
+
+    <footer class="sheet-actions">
+        <button
+            mat-icon-button
+            type="button"
+            class="sheet-resize-action"
+            data-testid="toggle-sheet-size"
+            [class.is-expanded]="level() === 'expanded'"
+            [attr.aria-pressed]="level() === 'expanded'"
+            [matTooltip]="
+                (level() === 'expanded'
+                    ? 'MAIN.SELECTION.REDUCE_PANEL'
+                    : 'MAIN.SELECTION.EXPAND_PANEL'
+                ) | translate
+            "
+            [attr.aria-label]="
+                (level() === 'expanded'
+                    ? 'MAIN.SELECTION.REDUCE_PANEL'
+                    : 'MAIN.SELECTION.EXPAND_PANEL'
+                ) | translate
+            "
+            (click)="toggleExpandedLevel()"
+        >
+            <mat-icon fontSet="material-symbols-rounded" aria-hidden="true">
+                {{ level() === 'expanded' ? 'collapse_content' :
+                'expand_content' }}
+            </mat-icon>
+        </button>
+        <button
+            mat-stroked-button
+            type="button"
+            class="close-action"
+            (click)="closeRequested.emit()"
+        >
+            <mat-icon fontSet="material-symbols-rounded" aria-hidden="true"
+                >close</mat-icon
+            >
+            {{ 'SHARED.CLOSE' | translate }}
+        </button>
+        @if (!isPendingDeletion()) {
+        <button
+            mat-flat-button
+            type="button"
+            class="primary-action"
+            data-testid="edit-selected-poi"
+            [disabled]="mapService.isProcessing()"
+            (click)="editRequested.emit(undefined)"
+        >
+            <mat-icon fontSet="material-symbols-rounded" aria-hidden="true"
+                >edit</mat-icon
+            >
+            {{ 'SHARED.EDIT' | translate }}
+        </button>
+        }
+    </footer>
+    }
+</section>

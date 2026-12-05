@@ -2,9 +2,8 @@
   "extends": "../tsconfig.json",
   "compilerOptions": {
     "outDir": "../out-tsc/spec",
-    "target": "es5",
-    "types": ["jasmine", "node"]
+    "types": ["vitest/globals", "node"]
   },
-  "files": ["test.ts", "polyfills.ts"],
+  "files": ["test.ts", "osm-to-osmgo.d.ts", "yo-hours.d.ts"],
   "include": ["**/*.spec.ts", "**/*.d.ts"]
 }

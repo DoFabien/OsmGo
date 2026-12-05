@@ -1,91 +1,491 @@
-td,
-th {
+:host {
+    display: block;
+    height: 100%;
+    min-height: 0;
+    overflow: auto;
+    background: var(--osmgo-surface-muted);
+}
+
+.upload-screen {
+    min-height: 100%;
+    padding-bottom: 82px;
+}
+
+.upload-content {
+    display: grid;
+    width: min(100%, 920px);
+    gap: 14px;
+    margin: 0 auto;
+    padding: 14px 12px 24px;
+}
+
+.environment-banner,
+.message-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    border-radius: 16px;
+}
+
+.message-card--warning {
+    color: var(--osmgo-amber-ink);
+    background: var(--osmgo-amber-container);
+    flex-wrap: wrap;
+
+    p {
+        flex: 1 1 200px;
+        margin: 0;
+    }
+}
+
+.message-card--error {
+    flex-wrap: wrap;
+
+    p {
+        flex: 1 1 160px;
+    }
+}
+
+.message-action {
+    min-height: 48px;
+}
+
+.message-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+}
+
+.error-hint {
+    margin: 12px 0 0;
+    font-size: 14px;
+}
+
+// A version conflict shows the comparison and the actions first; the
+// technical details follow.
+.upload-error--conflict {
+    display: flex;
+    flex-direction: column;
+
+    .recovery-context,
+    .error-hint {
+        order: 1;
+    }
+}
+
+.conflict-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 12px 0 0;
+    font-size: 14px;
+}
+
+.conflict-table {
+    width: 100%;
+    margin-top: 12px;
+    border-collapse: collapse;
+    overflow: hidden;
+    border-radius: 12px;
+    background: var(--osmgo-surface);
+    color: var(--osmgo-ink-strong);
+    font-size: 13px;
+    table-layout: fixed;
+
+    th,
+    td {
+        padding: 7px 8px;
+        border-top: 1px solid var(--osmgo-divider);
+        text-align: left;
+        vertical-align: top;
+        overflow-wrap: anywhere;
+    }
+
+    thead th {
+        border-top: 0;
+        font-size: 12px;
+        font-weight: 700;
+        opacity: 0.72;
+    }
+
+    tbody th {
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        font-weight: 600;
+    }
+
+    tr.is-conflict th {
+        color: var(--osmgo-error);
+    }
+
+    td.is-kept {
+        background: var(--osmgo-blue-container);
+        font-weight: 650;
+    }
+}
+
+.conflict-choice {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    min-height: 32px;
+    cursor: pointer;
+
+    input {
+        flex: 0 0 auto;
+        width: 20px;
+        height: 20px;
+        margin: 0;
+        accent-color: var(--osmgo-blue);
+    }
+}
+
+.conflict-help {
+    margin: 8px 0 0;
+    font-size: 13px;
+}
+
+.environment-banner {
+    color: var(--osmgo-amber-ink);
+    font-weight: 700;
+    background: var(--osmgo-amber-container);
+}
+
+.message-card--error {
+    color: var(--osmgo-on-error-container);
+    background: var(--osmgo-error-container);
+
+    p {
+        margin: 0;
+    }
+}
+
+.summary-card {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    overflow: hidden;
+    border: 1px solid var(--osmgo-divider);
+    border-radius: 20px;
+    background: var(--osmgo-surface);
+
+    div {
+        display: grid;
+        min-width: 0;
+        gap: 2px;
+        padding: 14px 8px;
+        text-align: center;
+        border-left: 1px solid var(--osmgo-divider);
+
+        &:first-child {
+            border-left: 0;
+        }
+    }
+
+    strong {
+        font-size: 24px;
+        font-weight: 720;
+    }
+    span {
+        overflow: hidden;
+        color: var(--osmgo-ink-muted);
+        font-size: 12px;
+        text-overflow: ellipsis;
+    }
+}
+
+.summary-create strong {
+    color: var(--osmgo-success);
+}
+.summary-update strong {
+    color: var(--osmgo-blue);
+}
+.summary-delete strong {
+    color: var(--osmgo-error);
+}
+
+.comment-card,
+.changes-section,
+.upload-error {
+    padding: 16px;
+    border: 1px solid var(--osmgo-divider);
+    border-radius: 20px;
+    background: var(--osmgo-surface);
+}
+
+.section-title,
+.upload-error header {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-bottom: 12px;
+    color: var(--osmgo-map-blue);
+
+    h2 {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 690;
+    }
+}
+
+.comment-card mat-form-field {
+    width: 100%;
+}
+
+.upload-error {
+    border-color: var(--osmgo-error-outline);
+    color: var(--osmgo-on-error-container);
+    background: var(--osmgo-error-surface);
+
+    header {
+        color: var(--osmgo-error);
+    }
+}
+
+.error-message {
+    overflow-wrap: anywhere;
+}
+
+.recovery-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.recovery-context {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 8px;
+    margin: 12px 0;
+}
+
+.recovery-context div {
+    min-width: 0;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: var(--osmgo-surface);
+}
+
+.recovery-context dt {
+    font-size: 0.78rem;
+    font-weight: 700;
+    opacity: 0.72;
+}
+
+.recovery-context dd {
+    margin: 2px 0 0;
+    overflow-wrap: anywhere;
+}
+
+.error-tags {
+    display: grid;
+    overflow: hidden;
+    margin: 12px 0;
+    border: 1px solid var(--osmgo-error-outline);
+    border-radius: 12px;
+    background: var(--osmgo-surface);
+
+    div {
+        display: grid;
+        grid-template-columns: minmax(90px, 0.8fr) minmax(0, 1.2fr);
+        border-top: 1px solid var(--osmgo-divider);
+        &:first-child {
+            border-top: 0;
+        }
+    }
+
+    dt,
+    dd {
+        margin: 0;
+        padding: 7px 9px;
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        font-size: 12px;
+    }
+}
+
+.change-list {
+    display: grid;
+    gap: 8px;
+}
+
+.change-card {
+    display: grid;
+    grid-template-columns: 36px 46px minmax(0, 1fr) 48px;
+    align-items: center;
+    gap: 10px;
+    padding: 9px;
+    border: 1px solid var(--osmgo-divider);
+    border-radius: 16px;
+
+    &[data-change-type='Delete'] .change-type {
+        color: var(--osmgo-error);
+        background: var(--osmgo-error-container);
+    }
+    &[data-change-type='Create'] .change-type {
+        color: var(--osmgo-success);
+        background: var(--osmgo-success-container);
+    }
+
+    &[data-upload-locked='true'] {
+        border-color: var(--osmgo-amber-ink);
+    }
+}
+
+.change-type,
+.change-symbol {
+    display: grid;
+    place-items: center;
+    border-radius: 12px;
+}
+.change-type {
+    width: 36px;
+    height: 36px;
+    color: var(--osmgo-blue);
+    background: var(--osmgo-blue-container);
+}
+.change-symbol {
+    width: 46px;
+    height: 46px;
+    overflow: hidden;
+}
+
+.change-copy {
+    display: grid;
+    min-width: 0;
+    gap: 2px;
+
+    strong,
+    span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    strong {
+        font-weight: 670;
+    }
+    span {
+        color: var(--osmgo-ink-muted);
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        font-size: 12px;
+    }
+}
+
+.upload-lock {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--osmgo-amber-ink);
+    font-size: 12px;
+
+    mat-icon {
+        width: 16px;
+        height: 16px;
+        font-size: 16px;
+    }
+}
+
+.inline-error {
+    display: inline-flex;
+    width: max-content;
+    align-items: center;
+    gap: 4px;
     padding: 0;
-    text-align: center;
-    padding: 4px;
+    border: 0;
+    color: var(--osmgo-error);
+    font-size: 12px;
+    background: transparent;
+
+    mat-icon {
+        width: 16px;
+        height: 16px;
+        font-size: 16px;
+    }
 }
 
-.footerButton {
-    width: 45%;
+.empty-changes {
+    display: grid;
+    min-height: 160px;
+    place-items: center;
+    align-content: center;
+    color: var(--osmgo-ink-muted);
+
+    mat-icon {
+        width: 42px;
+        height: 42px;
+        color: var(--osmgo-success);
+        font-size: 42px;
+    }
 }
 
-.iconType {
-    color: white;
-    height: 25px;
-    width: 25px;
-}
-
-.cardError {
-    background-color: darkred;
-    color: whitesmoke;
-}
-
-.pushDataOverlay {
-    position: absolute;
-    top: 0;
+.upload-actions {
+    position: fixed;
+    z-index: 30;
+    right: 0;
     bottom: 0;
     left: 0;
-    right: 0;
-    z-index: 11;
-    background-color: whitesmoke;
-
     display: flex;
-    align-content: center;
-    flex-direction: column;
     justify-content: center;
-    align-items: center;
-}
+    gap: 8px;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--osmgo-divider);
+    background: var(--osmgo-surface);
+    box-shadow: 0 -4px 18px var(--osmgo-shadow);
 
-.uploadingIcon {
-    font-size: 4em;
-    animation-name: spin;
-    animation-duration: 3000ms;
-    animation-iteration-count: infinite;
-    animation-timing-function: linear;
-    /* transform: rotate(3deg); */
-    /* transform: rotate(0.3rad);/ */
-    /* transform: rotate(3grad); */
-    /* transform: rotate(.03turn);  */
-}
-
-@keyframes spin {
-    from {
-        transform: rotate(0deg);
-    }
-    to {
-        transform: rotate(360deg);
+    button:last-child {
+        flex: 1 1 auto;
+        max-width: 520px;
+        min-height: 52px;
+        border-radius: 16px;
     }
 }
 
-.uploadedOkIcon {
-    font-size: 9em;
-    color: green;
+.delete-all {
+    --mat-button-text-label-text-color: var(--osmgo-error);
+    min-height: 48px;
+    margin-left: auto;
+    padding-inline: 8px;
+    color: var(--osmgo-error);
+    font-size: 13px;
+
+    mat-icon {
+        width: 18px;
+        height: 18px;
+        font-size: 18px;
+    }
 }
 
-ion-footer {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: nowrap;
+.upload-overlay {
+    position: fixed;
+    z-index: 2000;
+    inset: 0;
+    display: grid;
+    place-items: center;
     align-content: center;
-    align-items: center;
-    justify-content: space-around;
+    gap: 18px;
+    padding: 28px;
+    color: var(--osmgo-ink-strong);
+    text-align: center;
+    background: var(--osmgo-surface);
+
+    h2,
+    p {
+        margin: 0;
+    }
+    p {
+        color: var(--osmgo-ink-muted);
+    }
 }
 
-#errorTable {
-    border-collapse: collapse;
-    color: black;
-    font-weight: 600;
-    font-size: 0.8em;
-    background-color: lightgray;
+.upload-success mat-icon {
+    width: 100px;
+    height: 100px;
+    color: var(--osmgo-success);
+    font-size: 100px;
 }
 
-#errorTable td,
-#errorTable th {
-    border: 1px solid #ddd;
-    padding: 3px;
-    text-align: left;
-}
-
-#errorTable tr:nth-child(even) {
-    background-color: #f2f2f2;
+@media (min-width: 768px) {
+    .upload-content {
+        padding: 24px 20px 40px;
+    }
 }

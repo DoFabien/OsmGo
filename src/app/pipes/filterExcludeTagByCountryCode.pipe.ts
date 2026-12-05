@@ -1,15 +1,17 @@
 import { Pipe } from '@angular/core'
+import type { TagConfig } from '@osmgo/type'
 
 @Pipe({
     name: 'filterExcludeTagByCountryCode',
-    pure: false,
 })
 export class FilterExcludeTagByCountryCode {
-    transform(items, countryCode: string) {
+    transform(items: TagConfig[], countryCode: string): TagConfig[] {
         return items.filter(
             (item) =>
-                !item.excludeCountryCodes ||
-                !item.excludeCountryCodes.includes(countryCode)
+                (!item.countryCodes ||
+                    item.countryCodes.includes(countryCode)) &&
+                (!item.excludeCountryCodes ||
+                    !item.excludeCountryCodes.includes(countryCode))
         )
     }
 }

@@ -1,96 +1,129 @@
-<div *ngIf="intervals && !displayCode && !isError && !isTooComplex; else code">
-    <ion-button
-        (click)="openModalAddOpeningHours(null)"
-        *ngIf="editMode"
-        size="small"
-        expand="block"
-    >
-        <ion-icon name="add" slot="start"></ion-icon>
-        {{ 'OPENINGHOURS.ADD_OPENING_HOURS' | translate }}
-    </ion-button>
-
-    <div *ngIf="openingHours">
-        <!-- Only 1 member in this iteration -->
-        <div *ngFor="let dataRange of intervals; let indexDataRange = index">
-            <table>
-                <tr *ngFor="let day of days">
-                    <td>{{ day.text }}</td>
-                    <td>
-                        <div
-                            *ngIf="
-                                findIntervalsByDay(
-                                    dataRange._typical._intervals,
-                                    day.index
-                                );
-                                let _intervals
-                            "
-                        >
-                            <div
-                                *ngFor="
-                                    let interval of _intervals;
-                                    let indexInterval = index
-                                "
-                                style="margin-bottom: 0.5em"
-                            >
-                                {{ interval._start | minutesToHoursMinutes }} -
-                                {{ interval._end | minutesToHoursMinutes }}
-                                <ion-icon
-                                    *ngIf="editMode"
-                                    (click)="
-                                        deleteCurrentInterval(
-                                            dataRange,
-                                            interval
-                                        )
-                                    "
-                                    name="close-outline"
-                                    style="
-                                        font-size: 1.5em;
-                                        vertical-align: bottom;
-                                        color: red;
-                                        cursor: pointer;
-                                    "
-                                ></ion-icon>
-                            </div>
-                            <div *ngIf="_intervals.length == 0">
-                                {{ 'OPENINGHOURS.CLOSED' | translate }}
+@if (!showRawField) {
+    <section class="opening-hours">
+        @if (editMode()) {
+            <button
+                mat-stroked-button
+                type="button"
+                class="add-hours"
+                (click)="openModalAddOpeningHours()"
+            >
+                <mat-icon fontSet="material-symbols-rounded">
+                    {{ openingHours() ? 'edit_calendar' : 'add' }}
+                </mat-icon>
+                {{
+                    (openingHours()
+                        ? 'OPENINGHOURS.EDIT_OPENING_HOURS'
+                        : 'OPENINGHOURS.ADD_OPENING_HOURS'
+                    ) | translate
+                }}
+            </button>
+        }
+        @if (openingHours()) {
+            @for (
+                dataRange of intervals;
+                track dataRange;
+                let rangeIndex = $index
+            ) {
+                <div class="schedule" role="table">
+                    @for (
+                        row of scheduleRows[rangeIndex];
+                        track row.day.index
+                    ) {
+                        <div class="schedule-row" role="row">
+                            <strong role="rowheader">{{ row.day.text }}</strong>
+                            <div class="day-intervals" role="cell">
+                                @for (
+                                    interval of row.intervals;
+                                    track interval
+                                ) {
+                                    <div class="interval">
+                                        <span>
+                                            {{
+                                                interval._start
+                                                    | minutesToHoursMinutes
+                                            }}–{{
+                                                interval._end
+                                                    | minutesToHoursMinutes
+                                            }}
+                                        </span>
+                                        @if (editMode()) {
+                                            <button
+                                                mat-icon-button
+                                                type="button"
+                                                class="delete-interval"
+                                                [attr.aria-label]="
+                                                    'OPENINGHOURS.DELETE_INTERVAL'
+                                                        | translate
+                                                "
+                                                (click)="
+                                                    deleteCurrentInterval(
+                                                        dataRange,
+                                                        interval
+                                                    )
+                                                "
+                                            >
+                                                <mat-icon
+                                                    fontSet="material-symbols-rounded"
+                                                >
+                                                    close
+                                                </mat-icon>
+                                            </button>
+                                        }
+                                    </div>
+                                }
+                                @if (row.intervals.length === 0) {
+                                    <span class="closed">
+                                        {{ 'OPENINGHOURS.CLOSED' | translate }}
+                                    </span>
+                                }
                             </div>
                         </div>
-                    </td>
-                </tr>
-            </table>
-        </div>
-    </div>
-    <div *ngIf="!openingHours">
-        {{ 'OPENINGHOURS.UNKNOW' | translate }}
-    </div>
-</div>
-
-<ng-template #code>
-    <div class="wrapperEdit2cols" *ngIf="editMode">
-        <div class="contentEdit2cols">
-            <ion-item style="padding-left: 0px">
-                <ion-input
+                    }
+                </div>
+            }
+        }
+        @if (!openingHours()) {
+            <div class="unknown-hours">
+                {{ 'OPENINGHOURS.UNKNOW' | translate }}
+            </div>
+        }
+    </section>
+} @else {
+    @if (editMode()) {
+        <div class="raw-editor">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>opening_hours</mat-label>
+                <input
+                    #rawInput
+                    matInput
                     type="text"
-                    debounce="200"
-                    [(ngModel)]="openingHours"
-                    [placeholder]="'opening_hours'"
-                    (ionChange)="valueChange($event)"
-                ></ion-input>
-            </ion-item>
+                    [value]="openingHours()"
+                    (input)="valueChange(rawInput.value)"
+                />
+                @if (openingHours()) {
+                    <button
+                        mat-icon-button
+                        matSuffix
+                        type="button"
+                        [attr.aria-label]="'SHARED.DELETE' | translate"
+                        (click)="valueChange('')"
+                    >
+                        <mat-icon fontSet="material-symbols-rounded"
+                            >close</mat-icon
+                        >
+                    </button>
+                }
+            </mat-form-field>
         </div>
-        <div class="buttonEdit2cols">
-            <ion-icon
-                (click)="openingHours = ''"
-                name="close"
-                style="width: 2em; height: 2em"
-            ></ion-icon>
+    }
+    @if (!editMode()) {
+        <div class="raw-value">
+            <code>{{ openingHours() }}</code>
+            @if (isTooComplex) {
+                <div class="too-complex">
+                    {{ 'OPENINGHOURS.TOO_COMPLEX_FOR_OSMGO' | translate }}
+                </div>
+            }
         </div>
-    </div>
-
-    <div *ngIf="!editMode">
-        {{ openingHours }}
-        <div *ngIf="isTooComplex" class="tooComplex">
-            {{ 'OPENINGHOURS.TOO_COMPLEX_FOR_OSMGO' | translate }}
-        </div>
-    </div>
-</ng-template>
+    }
+}

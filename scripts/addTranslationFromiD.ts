@@ -1,9 +1,12 @@
 import { writeFileSync } from 'fs'
-import stringify from 'json-stringify-pretty-compact'
 import yargs from 'yargs'
-import { tapTagsPath, tapPresetsPath } from './_paths'
-import { readTapPresetsFromJson, readTapTagsFromJson } from './_utils'
 import { defaultLanguages } from './_i18n'
+import { tapPresetsPath, tapTagsPath } from './_paths'
+import {
+    readTapPresetsFromJson,
+    readTapTagsFromJson,
+    stringifyCatalog,
+} from './_utils'
 
 const args = yargs(process.argv.slice(2))
     .usage(
@@ -29,11 +32,34 @@ const args = yargs(process.argv.slice(2))
     })
     .parseSync()
 
+// Words people search with that iD does not list
+const EXTRA_TERMS: Record<string, Record<string, string[]>> = {
+    'amenity/post_office': { fr: ['poste', 'la poste'] },
+    'amenity/recycling_container': {
+        fr: [
+            'verre',
+            'conteneur à verre',
+            'colonne à verre',
+            'bouteilles',
+            'papier',
+            'emballages',
+        ],
+    },
+    'education/school': {
+        fr: [
+            'école',
+            'école primaire',
+            'école élémentaire',
+            'collège',
+            'lycée',
+        ],
+    },
+}
+
 for (const language of args.language as string[]) {
-    const idTr =
-        require(`@openstreetmap/id-tagging-schema/dist/translations/${language}.json`)[
-            language
-        ]
+    const idTr = require(
+        `@openstreetmap/id-tagging-schema/dist/translations/${language}.json`
+    )[language]
 
     // const presetsIDPath = path.join(idRepoPath, 'data', 'presets', 'fields.json')
 
@@ -76,9 +102,24 @@ for (const language of args.language as string[]) {
                     }
                 }
             }
+            const extraTerms = EXTRA_TERMS[tag.id]?.[language]
+            if (extraTerms) {
+                const terms = tag.terms?.[language] ?? []
+                tag.terms = {
+                    ...tag.terms,
+                    [language]: [
+                        ...new Set([
+                            ...(Array.isArray(terms)
+                                ? terms
+                                : terms.split(',')),
+                            ...extraTerms,
+                        ]),
+                    ],
+                }
+            }
         }
 
-        writeFileSync(tapTagsPath, stringify(tagsOsmgoConfig), 'utf8')
+        writeFileSync(tapTagsPath, stringifyCatalog(tagsOsmgoConfig), 'utf8')
     }
 
     const importFields = (language: string) => {
@@ -108,20 +149,21 @@ for (const language of args.language as string[]) {
                     }
 
                     for (const osmgoOpt of osmGoPreset.options) {
-                        if (iDoptions[osmgoOpt.v]) {
-                            if (typeof iDoptions[osmgoOpt.v] === 'string') {
+                        const optionId =
+                            osmgoOpt.v === '' ? 'undefined' : osmgoOpt.v
+                        if (iDoptions[optionId]) {
+                            if (typeof iDoptions[optionId] === 'string') {
                                 if (!osmgoOpt.lbl[language] || args.overwrite) {
-                                    osmgoOpt.lbl[language] =
-                                        iDoptions[osmgoOpt.v]
+                                    osmgoOpt.lbl[language] = iDoptions[optionId]
                                 }
                             } else {
-                                if (iDoptions[osmgoOpt.v].title) {
+                                if (iDoptions[optionId].title) {
                                     if (
                                         !osmgoOpt.lbl[language] ||
                                         args.overwrite
                                     ) {
                                         osmgoOpt.lbl[language] =
-                                            iDoptions[osmgoOpt.v].title
+                                            iDoptions[optionId].title
                                     }
                                 }
                             }
@@ -132,7 +174,7 @@ for (const language of args.language as string[]) {
             //
         }
 
-        writeFileSync(tapPresetsPath, stringify(presetsOsmgo), 'utf8')
+        writeFileSync(tapPresetsPath, stringifyCatalog(presetsOsmgo), 'utf8')
     }
 
     importTrTags(language)

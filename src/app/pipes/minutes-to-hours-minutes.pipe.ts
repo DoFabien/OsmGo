@@ -1,12 +1,12 @@
-import { Pipe, PipeTransform } from '@angular/core'
+import { Pipe, type PipeTransform } from '@angular/core'
 
 @Pipe({
     name: 'minutesToHoursMinutes',
 })
 export class MinutesToHoursMinutesPipe implements PipeTransform {
     transform(_minutes: number): string {
-        let hours = Math.floor(_minutes / 60)
-        let min = _minutes % 60
+        const hours = Math.floor(_minutes / 60)
+        const min = _minutes % 60
         let strMin = min.toString()
         if (strMin.length == 1) {
             strMin = `0${strMin}`

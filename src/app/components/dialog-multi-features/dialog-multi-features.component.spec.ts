@@ -1,78 +1,61 @@
-import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core'
-import { async, ComponentFixture, TestBed } from '@angular/core/testing'
-import {
-    TranslateModule,
-    TranslateLoader,
-    TranslateService,
-} from '@ngx-translate/core'
-import { createTranslateLoader } from '@app/app.module'
-
+import { type ComponentFixture, TestBed } from '@angular/core/testing'
+import { MatDialogRef } from '@angular/material/dialog'
+import { TranslateModule } from '@ngx-translate/core'
 import { DialogMultiFeaturesComponent } from './dialog-multi-features.component'
-import {
-    HttpTestingController,
-    HttpClientTestingModule,
-} from '@angular/common/http/testing'
-import { HttpClient } from '@angular/common/http'
-import { NavParams, ModalController } from '@ionic/angular'
-
-export class NavParamsMock {
-    static returnParam = null
-    public get(key): any {
-        if (NavParamsMock.returnParam) {
-            return NavParamsMock.returnParam
-        }
-        return 'default'
-    }
-    static setParams(value) {
-        NavParamsMock.returnParam = value
-    }
-}
-
-export class ModalControllerMock {
-    public create(param1, param2) {
-        let rtn: Object = {}
-        rtn['present'] = () => true
-        return rtn
-    }
-}
 
 describe('DialogMultiFeaturesComponent', () => {
-    let translate: TranslateService
-    let http: HttpTestingController
     let component: DialogMultiFeaturesComponent
     let fixture: ComponentFixture<DialogMultiFeaturesComponent>
 
-    beforeEach(async(() => {
-        NavParamsMock.setParams(null) //set your own params here
-        TestBed.configureTestingModule({
-            imports: [
-                HttpClientTestingModule,
-                TranslateModule.forRoot({
-                    loader: {
-                        provide: TranslateLoader,
-                        useFactory: createTranslateLoader,
-                        deps: [HttpClient],
-                    },
-                }),
-            ],
-            providers: [
-                { provide: NavParams, useClass: NavParamsMock },
-                { provide: ModalController, useClass: ModalControllerMock },
-            ],
-
-            declarations: [DialogMultiFeaturesComponent],
-            schemas: [CUSTOM_ELEMENTS_SCHEMA],
+    beforeEach(async () => {
+        await TestBed.configureTestingModule({
+            imports: [DialogMultiFeaturesComponent, TranslateModule.forRoot()],
+            providers: [{ provide: MatDialogRef, useValue: {} }],
         }).compileComponents()
-    }))
-
-    beforeEach(() => {
         fixture = TestBed.createComponent(DialogMultiFeaturesComponent)
         component = fixture.componentInstance
-        component.features = []
+        fixture.componentRef.setInput('features', [])
+        fixture.componentRef.setInput('jsonSprites', {})
         fixture.detectChanges()
     })
 
     it('should create', () => {
         expect(component).toBeTruthy()
+    })
+
+    it('lists a node and a way that share the same numeric id', () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const feature = (type: string, name: string) => ({
+            properties: {
+                _name: name,
+                hexColor: '#000',
+                icon: '',
+                id: 42,
+                type,
+            },
+        })
+        fixture.componentRef.setInput('features', [
+            feature('node', 'A node'),
+            feature('way', 'A way'),
+        ])
+        fixture.detectChanges()
+        fixture.componentRef.setInput('features', [
+            feature('node', 'A node'),
+            feature('way', 'A way'),
+            feature('relation', 'A relation'),
+        ])
+        fixture.detectChanges()
+
+        const rows: HTMLElement[] = Array.from(
+            fixture.nativeElement.querySelectorAll('.feature-row')
+        )
+
+        expect(rows.map((row) => row.textContent)).toEqual([
+            expect.stringContaining('A node'),
+            expect.stringContaining('A way'),
+            expect.stringContaining('A relation'),
+        ])
+        expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('NG0955'))
+        warn.mockRestore()
     })
 })

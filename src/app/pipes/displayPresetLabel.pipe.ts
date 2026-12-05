@@ -1,15 +1,18 @@
 import { Pipe } from '@angular/core'
+import { normalizeOsmTagValue } from '@app/utils/osm-tags'
+import type { Preset, PresetOption, Tag } from '@osmgo/type'
 
 @Pipe({
     name: 'displayPresetLabel',
-    pure: false,
 })
 export class DisplayPresetLabelPipe {
-    transform(tag, preset) {
+    transform(tag: Tag, preset: Preset | undefined): PresetOption | undefined {
         if (!preset || !preset.options) {
             return
         }
-        let res = preset.options.find((p) => p.v === tag.value) || undefined
-        return res
+        const value = normalizeOsmTagValue(tag.value)
+        return preset.options.find(
+            (option) => normalizeOsmTagValue(option.v) === value
+        )
     }
 }

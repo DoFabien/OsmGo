@@ -1,5 +1,5 @@
-import { Pipe, PipeTransform } from '@angular/core'
-import { TagConfig } from '@osmgo/type'
+import { Pipe, type PipeTransform } from '@angular/core'
+import type { TagConfig } from '@osmgo/type'
 
 @Pipe({
     name: 'filterByByGeometryType',
@@ -17,7 +17,7 @@ export class FilterByByGeometryTypePipe implements PipeTransform {
             if (!tc.geometry) {
                 return true
             }
-            for (let g of geometriesType) {
+            for (const g of geometriesType) {
                 if (tc.geometry.includes(g)) {
                     return true
                 }

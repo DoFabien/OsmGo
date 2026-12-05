@@ -1,190 +1,632 @@
-<div class="pushDataOverlay" *ngIf="isPushing">
-    <ng-container *ngIf="!uploadedOk">
-        <div style="text-align: center">
-            <h2>{{ 'SEND_DATA.UPLOADING_DATA_TO_OSM' | translate}}</h2>
-        </div>
-        <div style="margin: 1em">
-            <ion-icon class="uploadingIcon" name="globe"></ion-icon>
-        </div>
-        <div style="text-align: center">
-            <h2>{{ 'SEND_DATA.DONT_CLOSE' | translate}}</h2>
-        </div>
-    </ng-container>
-
-    <ng-container *ngIf="uploadedOk">
-        <div style="margin: 1em">
-            <ion-icon
-                class="uploadedOkIcon"
-                name="checkmark-circle-outline"
-            ></ion-icon>
-        </div>
-    </ng-container>
+@if (uploadStatusVisible()) {
+<div class="upload-overlay" role="status" aria-live="polite">
+    @if (!uploadedOk()) {
+    <mat-spinner diameter="54"></mat-spinner>
+    <h2>
+        {{ (verifying() ? 'SEND_DATA.VERIFYING' :
+        'SEND_DATA.UPLOADING_DATA_TO_OSM') | translate }}
+    </h2>
+    <p>{{ 'SEND_DATA.DONT_CLOSE' | translate }}</p>
+    } @else {
+    <div class="upload-success" aria-hidden="true">
+        <mat-icon fontSet="material-symbols-rounded">check_circle</mat-icon>
+    </div>
+    }
 </div>
+}
 
-<ion-header color="primary">
-    <ion-toolbar color="primary">
-        <ion-buttons style="min-width: 32px" slot="primary">
-            <ion-button (click)="navCtrl.back()" [disabled]="isPushing">
-                <ion-icon
-                    name="chevron-back-outline"
-                    slot="icon-only"
-                ></ion-icon>
-            </ion-button>
-        </ion-buttons>
-        <ion-title> {{ 'SEND_DATA.SEND_DATA' | translate}} </ion-title>
-    </ion-toolbar>
-</ion-header>
+<main class="upload-screen">
+    <app-screen-header
+        [title]="'SEND_DATA.SEND_DATA' | translate"
+        (backRequested)="back()"
+    ></app-screen-header>
 
-<ion-content class="ion-padding">
-    <h1 *ngIf="this.configService.config.isDevServer">DEV SERVER</h1>
+    <div class="upload-content">
+        @if (configService.config().isDevServer) {
+        <div class="environment-banner">
+            <mat-icon fontSet="material-symbols-rounded">science</mat-icon>
+            {{ 'SEND_DATA.DEVELOPMENT_SERVER' | translate }}
+        </div>
+        } @if (connectionError()) {
+        <section class="message-card message-card--error" role="alert">
+            <mat-icon fontSet="material-symbols-rounded">cloud_off</mat-icon>
+            <p>{{ connectionError() | translate }}</p>
+        </section>
+        } @if (!configService.userInfo().connected) {
+        <section class="message-card message-card--error" role="alert">
+            <mat-icon fontSet="material-symbols-rounded">login</mat-icon>
+            <p>{{ 'SEND_DATA.YOU_MUST_BE_LOGGED_IN' | translate }}</p>
+            <button
+                mat-flat-button
+                class="message-action"
+                data-testid="login"
+                type="button"
+                (click)="login()"
+            >
+                {{ 'LOGIN.LOGIN_BUTTON' | translate }}
+            </button>
+        </section>
+        } @if (staleWindow()) {
+        <section
+            class="message-card message-card--error"
+            data-testid="stale-window"
+            role="alert"
+        >
+            <mat-icon fontSet="material-symbols-rounded">sync_problem</mat-icon>
+            <p>{{ 'SEND_DATA.STALE_WINDOW' | translate }}</p>
+            <button
+                mat-flat-button
+                class="message-action"
+                type="button"
+                (click)="reloadApplication()"
+            >
+                {{ 'SEND_DATA.RELOAD' | translate }}
+            </button>
+        </section>
+        } @if (quarantinedCount() > 0) {
+        <section
+            class="message-card message-card--warning"
+            data-testid="quarantine"
+            role="status"
+        >
+            <mat-icon fontSet="material-symbols-rounded">inventory_2</mat-icon>
+            <p>
+                {{ 'SEND_DATA.QUARANTINE_MESSAGE' | translate: { count:
+                quarantinedCount() } }}
+            </p>
+            <div class="message-actions">
+                <button
+                    mat-stroked-button
+                    type="button"
+                    (click)="exportQuarantine()"
+                >
+                    {{ 'SEND_DATA.QUARANTINE_EXPORT' | translate }}
+                </button>
+                <button mat-button type="button" (click)="dismissQuarantine()">
+                    {{ 'SEND_DATA.QUARANTINE_DISMISS' | translate }}
+                </button>
+            </div>
+        </section>
+        } @if (stateBackupCount() > 0) {
+        <section
+            class="message-card message-card--warning"
+            data-testid="state-backups"
+            role="status"
+        >
+            <mat-icon fontSet="material-symbols-rounded">history</mat-icon>
+            <p>{{ 'SEND_DATA.STATE_BACKUP_MESSAGE' | translate }}</p>
+            <div class="message-actions">
+                <button
+                    mat-stroked-button
+                    type="button"
+                    (click)="exportStateBackups()"
+                >
+                    {{ 'SEND_DATA.QUARANTINE_EXPORT' | translate }}
+                </button>
+            </div>
+        </section>
+        }
 
-    <ion-card *ngIf="connectionError" color="danger">
-        <ion-card-content> {{connectionError}} </ion-card-content>
-    </ion-card>
+        <section
+            class="summary-card"
+            [attr.aria-label]="'A11Y.CHANGE_SUMMARY' | translate"
+        >
+            <div>
+                <strong>{{ summary().Total }}</strong>
+                <span>{{ 'SEND_DATA.TOTAL_ITEMS' | translate }}</span>
+            </div>
+            <div class="summary-create">
+                <strong>{{ summary().Create }}</strong>
+                <span>{{ 'SEND_DATA.ADDED_ITEMS' | translate }}</span>
+            </div>
+            <div class="summary-update">
+                <strong>{{ summary().Update }}</strong>
+                <span>{{ 'SEND_DATA.UPDATED_ITEMS' | translate }}</span>
+            </div>
+            <div class="summary-delete">
+                <strong>{{ summary().Delete }}</strong>
+                <span>{{ 'SEND_DATA.DELETED_ITEMS' | translate }}</span>
+            </div>
+        </section>
 
-    <ion-card *ngIf="!configService.user_info.connected" color="danger">
-        <ion-card-content>
-            {{ 'SEND_DATA.YOU_MUST_BE_LOGGED_IN' | translate}}
-        </ion-card-content>
-    </ion-card>
-
-    <ion-card>
-        <ion-card-content>
-            <table style="width: 100%">
-                <tr>
-                    <th>{{ 'SEND_DATA.TOTAL_ITEMS' | translate}}</th>
-                    <th>{{ 'SEND_DATA.ADDED_ITEMS' | translate}}</th>
-                    <th>{{ 'SEND_DATA.UPDATED_ITEMS' | translate}}</th>
-                    <th>{{ 'SEND_DATA.DELETED_ITEMS' | translate}}</th>
-                </tr>
-                <tr>
-                    <td>{{summary.Total}}</td>
-                    <td>{{summary.Create}}</td>
-                    <td>{{summary.Update}}</td>
-                    <td>{{summary.Delete}}</td>
-                </tr>
-            </table>
-        </ion-card-content>
-    </ion-card>
-
-    <ion-card *ngIf="error" class="cardError">
-        <ion-card-header>
-            <h4 style="color: white">Error</h4>
-        </ion-card-header>
-        <ion-card-content>
-            <span class="errorPush">{{error.status}} {{error.message}}</span>
-
-            <div *ngIf="error.feature?.properties?.tags">
-                <table id="errorTable">
-                    <ng-container
-                        *ngFor="let item of error.feature?.properties?.tags | keyvalue"
-                    >
-                        <tr *ngIf="item.value !== ''">
-                            <td>{{item.key}}</td>
-                            <td>{{item.value}}</td>
+        @if (error(); as uploadError) {
+        <section
+            class="upload-error"
+            data-testid="upload-error"
+            role="alert"
+            [class.upload-error--conflict]="isConflictReview()"
+        >
+            <header>
+                <mat-icon fontSet="material-symbols-rounded">error</mat-icon>
+                <h2>
+                    {{ (isConflictReview() ? 'SEND_DATA.CONFLICT_TITLE' :
+                    'SEND_DATA.UPLOAD_ERROR_TITLE') | translate }}
+                </h2>
+            </header>
+            <p class="error-message">
+                {{ failureMessageKey(uploadError.code) | translate }}
+            </p>
+            <dl class="recovery-context">
+                <div>
+                    <dt>{{ 'SEND_DATA.RECOVERY.ACTION' | translate }}</dt>
+                    <dd>
+                        {{ recoveryActionKey(uploadError.recoveryAction) |
+                        translate }}
+                    </dd>
+                </div>
+                <div>
+                    <dt>{{ 'SEND_DATA.RECOVERY.QUEUE' | translate }}</dt>
+                    <dd>
+                        {{ (recoveryQueueCount() === 1 ?
+                        'SEND_DATA.RECOVERY.QUEUE_PRESERVED_ONE' :
+                        'SEND_DATA.RECOVERY.QUEUE_PRESERVED') | translate: {
+                        count: recoveryQueueCount() } }}
+                    </dd>
+                </div>
+                <div>
+                    <dt>{{ 'SEND_DATA.RECOVERY.CHANGESET' | translate }}</dt>
+                    <dd>
+                        {{ uploadError.changesetId || ('SEND_DATA.RECOVERY.NONE'
+                        | translate) }}
+                    </dd>
+                </div>
+                @if (uploadError.status) {
+                <div>
+                    <dt>{{ 'SEND_DATA.RECOVERY.STATUS' | translate }}</dt>
+                    <dd>{{ uploadError.status }}</dd>
+                </div>
+                }
+            </dl>
+            @if (verificationMessageKey(uploadError.verification); as hint) {
+            <p class="error-hint" data-testid="verification-result">
+                {{ hint | translate }}
+            </p>
+            } @if (confirmationCountdown(); as seconds) {
+            <p class="error-hint" data-testid="verification-countdown">
+                {{ 'SEND_DATA.VERIFICATION_WAIT' | translate: { seconds } }}
+            </p>
+            } @else if (confirmationCountdown() === 0) {
+            <p class="error-hint" data-testid="verification-countdown">
+                {{ 'SEND_DATA.VERIFICATION_CHECK_NOW' | translate }}
+            </p>
+            } @if (isConflictReview()) {
+            <div class="conflict-review" data-testid="conflict-review">
+                @if (conflictReview(); as review) { @if (!review.outcome &&
+                !review.failed) {
+                <p class="conflict-status">
+                    <mat-spinner diameter="18"></mat-spinner>
+                    {{ 'SEND_DATA.CONFLICT_LOADING' | translate }}
+                </p>
+                } @if (review.failed) {
+                <p class="conflict-status">
+                    {{ 'SEND_DATA.CONFLICT_UNAVAILABLE' | translate }}
+                </p>
+                } @if (conflictRows().length > 0 || positionConflict()) {
+                <table class="conflict-table" data-testid="conflict-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">
+                                {{ 'SEND_DATA.CONFLICT_TAG' | translate }}
+                            </th>
+                            <th scope="col">
+                                {{ 'SEND_DATA.CONFLICT_MINE' | translate }}
+                            </th>
+                            <th scope="col">
+                                {{ 'SEND_DATA.CONFLICT_THEIRS' | translate }}
+                            </th>
                         </tr>
-                    </ng-container>
+                    </thead>
+                    <tbody>
+                        @for (row of conflictRows(); track row.key) {
+                        <tr [class.is-conflict]="row.origin === 'conflict'">
+                            <th scope="row">{{ row.key }}</th>
+                            @if (row.origin === 'conflict') {
+                            <td
+                                [class.is-kept]="
+                                    conflictChoices().tags?.[row.key] === 'mine'
+                                "
+                            >
+                                <label class="conflict-choice">
+                                    <input
+                                        type="radio"
+                                        [name]="'conflict-' + row.key"
+                                        [checked]="
+                                            conflictChoices().tags?.[row.key] ===
+                                            'mine'
+                                        "
+                                        (change)="chooseTag(row.key, 'mine')"
+                                    />
+                                    <span
+                                        >{{ row.mine ??
+                                        ('SEND_DATA.CONFLICT_ABSENT' |
+                                        translate) }}</span
+                                    >
+                                </label>
+                            </td>
+                            <td
+                                [class.is-kept]="
+                                    conflictChoices().tags?.[row.key] ===
+                                    'theirs'
+                                "
+                            >
+                                <label class="conflict-choice">
+                                    <input
+                                        type="radio"
+                                        [name]="'conflict-' + row.key"
+                                        [checked]="
+                                            conflictChoices().tags?.[row.key] ===
+                                            'theirs'
+                                        "
+                                        (change)="chooseTag(row.key, 'theirs')"
+                                    />
+                                    <span
+                                        >{{ row.theirs ??
+                                        ('SEND_DATA.CONFLICT_ABSENT' |
+                                        translate) }}</span
+                                    >
+                                </label>
+                            </td>
+                            } @else {
+                            <td [class.is-kept]="row.origin === 'local'">
+                                {{ row.mine ?? ('SEND_DATA.CONFLICT_ABSENT' |
+                                translate) }}
+                            </td>
+                            <td [class.is-kept]="row.origin === 'remote'">
+                                {{ row.theirs ?? ('SEND_DATA.CONFLICT_ABSENT' |
+                                translate) }}
+                            </td>
+                            }
+                        </tr>
+                        } @if (positionConflict()) {
+                        <tr class="is-conflict">
+                            <th scope="row">
+                                {{ 'SEND_DATA.CONFLICT_POSITION' | translate }}
+                            </th>
+                            <td
+                                [class.is-kept]="conflictChoices().position === 'mine'"
+                            >
+                                <label class="conflict-choice">
+                                    <input
+                                        type="radio"
+                                        name="conflict-position"
+                                        [checked]="conflictChoices().position === 'mine'"
+                                        (change)="choosePosition('mine')"
+                                    />
+                                    <span
+                                        >{{ 'SEND_DATA.CONFLICT_MY_POSITION' |
+                                        translate }}</span
+                                    >
+                                </label>
+                            </td>
+                            <td
+                                [class.is-kept]="
+                                    conflictChoices().position === 'theirs'
+                                "
+                            >
+                                <label class="conflict-choice">
+                                    <input
+                                        type="radio"
+                                        name="conflict-position"
+                                        [checked]="
+                                            conflictChoices().position === 'theirs'
+                                        "
+                                        (change)="choosePosition('theirs')"
+                                    />
+                                    <span
+                                        >{{ 'SEND_DATA.CONFLICT_OSM_POSITION' |
+                                        translate }}</span
+                                    >
+                                </label>
+                            </td>
+                        </tr>
+                        }
+                    </tbody>
                 </table>
+                <p class="conflict-help">
+                    {{ (hasConflicts() ? 'SEND_DATA.CONFLICT_HELP_CHOOSE' :
+                    'SEND_DATA.CONFLICT_HELP_MERGE') | translate }}
+                </p>
+                } @if (structureConflict()) {
+                <p class="conflict-status">
+                    {{ 'SEND_DATA.REBASE_CONFLICT_STRUCTURE' | translate }}
+                </p>
+                } @if (review.outcome?.kind === 'gone') {
+                <p class="conflict-status">
+                    {{ 'SEND_DATA.REBASE_GONE' | translate }}
+                </p>
+                } }
+            </div>
+            } @else if (uploadError.feature?.properties?.tags) {
+            <dl class="error-tags">
+                @for ( item of
+                $safeNavigationMigration(uploadError.feature?.properties?.tags)
+                | keyvalue; track item.key ) { @if (item.value !== '') {
+                <div>
+                    <dt>{{ item.key }}</dt>
+                    <dd>{{ item.value }}</dd>
+                </div>
+                } }
+            </dl>
+            } @if (uploadError.feature) {
+            <div class="recovery-actions">
+                @if (canRebase()) {
+                <button
+                    mat-flat-button
+                    data-testid="rebase-change"
+                    type="button"
+                    [disabled]="rebasing() || isFeatureLocked(uploadError.feature)"
+                    (click)="rebaseErrorFeature(uploadError.feature)"
+                >
+                    <mat-icon fontSet="material-symbols-rounded"
+                        >merge_type</mat-icon
+                    >
+                    {{ (hasConflicts() ? 'SEND_DATA.APPLY_CHOICES' :
+                    'SEND_DATA.REBASE_CHANGE') | translate }}
+                </button>
+                }
+                <button
+                    mat-stroked-button
+                    data-testid="cancel-change"
+                    type="button"
+                    [disabled]="isFeatureLocked(uploadError.feature)"
+                    (click)="confirmCancelErrorFeature(uploadError.feature)"
+                >
+                    {{ 'SEND_DATA.CANCEL_THIS_CHANGE' | translate }}
+                </button>
+            </div>
+            } @if (uploadError.recoveryAction === 'reload') {
+            <div class="recovery-actions">
+                <button
+                    mat-flat-button
+                    type="button"
+                    (click)="reloadApplication()"
+                >
+                    <mat-icon fontSet="material-symbols-rounded"
+                        >refresh</mat-icon
+                    >
+                    {{ 'SEND_DATA.RELOAD' | translate }}
+                </button>
+            </div>
+            } @if (activeJournal(); as journal) {
+            <div class="recovery-actions">
+                @if (uploadError.recoveryAction === 'resumeReconciliation') {
+                <button
+                    mat-flat-button
+                    type="button"
+                    (click)="resumeReconciliation()"
+                >
+                    <mat-icon fontSet="material-symbols-rounded">sync</mat-icon>
+                    {{ 'SEND_DATA.RESUME_RECONCILIATION' | translate }}
+                </button>
+                } @if (changesetInspectionUrl(); as inspectionUrl) {
+                <a
+                    mat-stroked-button
+                    [href]="inspectionUrl"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                >
+                    <mat-icon fontSet="material-symbols-rounded"
+                        >open_in_new</mat-icon
+                    >
+                    {{ 'SEND_DATA.INSPECT_CHANGESET' | translate }}
+                </a>
+                }
+                <button
+                    mat-stroked-button
+                    data-testid="export-recovery"
+                    type="button"
+                    (click)="exportRecoveryBundle()"
+                >
+                    <mat-icon fontSet="material-symbols-rounded"
+                        >download</mat-icon
+                    >
+                    {{ 'SEND_DATA.EXPORT_RECOVERY' | translate }}
+                </button>
+                @if (canVerifyAgain()) {
+                <button
+                    mat-stroked-button
+                    data-testid="verify-again"
+                    type="button"
+                    (click)="verifyAttempt()"
+                >
+                    <mat-icon fontSet="material-symbols-rounded"
+                        >fact_check</mat-icon
+                    >
+                    {{ 'SEND_DATA.VERIFY_AGAIN' | translate }}
+                </button>
+                } @if (canMarkNotApplied()) {
+                <button
+                    mat-stroked-button
+                    data-testid="mark-not-applied"
+                    type="button"
+                    (click)="discardPreparedAttempt()"
+                >
+                    <mat-icon fontSet="material-symbols-rounded"
+                        >delete_forever</mat-icon
+                    >
+                    {{ 'SEND_DATA.MARK_NOT_APPLIED' | translate }}
+                </button>
+                } @if (canMarkApplied()) {
+                <button
+                    mat-stroked-button
+                    data-testid="mark-applied"
+                    type="button"
+                    [disabled]="!recoveryExported()"
+                    (click)="markAttemptAsApplied()"
+                >
+                    <mat-icon fontSet="material-symbols-rounded"
+                        >playlist_remove</mat-icon
+                    >
+                    {{ 'SEND_DATA.MARK_APPLIED' | translate }}
+                </button>
+                @if (!recoveryExported()) {
+                <p class="error-hint">
+                    {{ 'SEND_DATA.MARK_APPLIED_HINT' | translate }}
+                </p>
+                } }
+            </div>
+            }
+        </section>
+        }
+
+        <section class="comment-card">
+            <div class="section-title">
+                <mat-icon fontSet="material-symbols-rounded">comment</mat-icon>
+                <h2>{{ 'SEND_DATA.CHANGESET_COMMENT' | translate }}</h2>
+            </div>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <textarea
+                    matInput
+                    rows="3"
+                    [attr.maxlength]="maxCommentLength"
+                    [ngModel]="commentChangeset()"
+                    (ngModelChange)="commentChangeset.set($event)"
+                    [placeholder]="'SEND_DATA.CHANGESET_COMMENT' | translate"
+                ></textarea>
+            </mat-form-field>
+        </section>
+
+        <section class="changes-section" aria-labelledby="changes-title">
+            <div class="section-title">
+                <mat-icon fontSet="material-symbols-rounded"
+                    >edit_note</mat-icon
+                >
+                <h2 id="changes-title">
+                    {{ 'SEND_DATA.TOTAL_ITEMS' | translate }} · {{
+                    featuresChanges().length }}
+                </h2>
+                @if (featuresChanges().length > 0) {
+                <button
+                    mat-button
+                    class="delete-all"
+                    data-testid="delete-all-changes"
+                    type="button"
+                    [disabled]="uploadInFlight() || !!activeJournal()"
+                    (click)="presentConfirm()"
+                >
+                    <mat-icon fontSet="material-symbols-rounded"
+                        >delete_sweep</mat-icon
+                    >
+                    {{ 'SEND_DATA.DELETE' | translate }}
+                </button>
+                }
             </div>
 
-            <ion-button
-                *ngIf="error.feature"
-                (click)="cancelErrorFeature(error.feature)"
-                >{{ 'SEND_DATA.CANCEL_THIS_CHANGE' | translate}}</ion-button
-            >
-        </ion-card-content>
-    </ion-card>
-
-    <ion-card>
-        <ion-card-header>
-            {{ 'SEND_DATA.CHANGESET_COMMENT' | translate}}
-        </ion-card-header>
-        <ion-card-content>
-            <ion-item>
-                <ion-input
-                    [(ngModel)]="commentChangeset"
-                    type="text"
-                    [placeholder]="'SEND_DATA.CHANGESET_COMMENT' | translate"
-                ></ion-input>
-            </ion-item>
-        </ion-card-content>
-    </ion-card>
-
-    <table style="width: 100%">
-        <tr>
-            <th style="width: 45px">{{ 'SEND_DATA.TYPE' | translate}}</th>
-            <th style="width: 45px"></th>
-
-            <th>{{ 'SEND_DATA.NAME' | translate}}</th>
-            <th>{{ 'SEND_DATA.PRIMARY_KEY' | translate}}</th>
-
-            <th style="width: 45px"><ion-icon name="locate"></ion-icon></th>
-            <th style="width: 45px">{{ 'SEND_DATA.ERROR' | translate}}</th>
-        </tr>
-        <tr *ngFor="let item of featuresChanges">
-            <td>
-                <ion-icon
-                    *ngIf="item.properties.changeType == 'Create'"
-                    name="add"
-                    class="iconType"
-                    style="color: green"
-                ></ion-icon>
-                <ion-icon
-                    *ngIf="item.properties.changeType == 'Update'"
-                    name="create"
-                    class="iconType"
-                    style="color: blue"
-                ></ion-icon>
-                <ion-icon
-                    *ngIf="item.properties.changeType == 'Delete'"
-                    name="trash"
-                    class="iconType"
-                    style="color: red"
-                ></ion-icon>
-            </td>
-            <td
-                [style.background-color]="item.properties && item.properties.hexColor ? item.properties.hexColor : 'black'"
-            >
-                <app-icon
-                    class="imgCenter iconImg"
-                    [icon]="item.properties.icon"
-                    [jsonSprites]="tagsService.jsonSprites"
+            <div class="change-list">
+                @for (item of featuresChanges(); track item.id) {
+                <article
+                    class="change-card"
+                    [attr.data-change-type]="item.properties.changeType"
+                    [attr.data-upload-locked]="isFeatureLocked(item)"
                 >
-                </app-icon>
-            </td>
-            <td>{{item.properties?._name}}</td>
-            <td>
-                {{item.properties?.primaryTag.key}}:
-                {{item.properties?.primaryTag.value}}
-            </td>
+                    <div
+                        class="change-type"
+                        role="img"
+                        [attr.aria-label]="
+                            (item.properties.changeType === 'Create'
+                                ? 'SEND_DATA.ADDED_ITEMS'
+                                : item.properties.changeType === 'Update'
+                                  ? 'SEND_DATA.UPDATED_ITEMS'
+                                  : 'SEND_DATA.DELETED_ITEMS'
+                            ) | translate
+                        "
+                    >
+                        <mat-icon
+                            fontSet="material-symbols-rounded"
+                            aria-hidden="true"
+                        >
+                            @switch (item.properties.changeType) { @case
+                            ('Create') { add } @case ('Update') { edit } @case
+                            ('Delete') { delete } }
+                        </mat-icon>
+                    </div>
 
-            <td (click)="centerToElement(item.geometry.coordinates)">
-                <ion-icon style="font-size: 2em" name="locate"></ion-icon>
-            </td>
-            <td>
-                <div *ngIf="item.error" (click)="displayError(item.error)">
-                    <ion-icon name="bug"></ion-icon>
+                    <div
+                        class="change-symbol"
+                        [style.background-color]="item.properties.hexColor || 'var(--osmgo-marker-fallback)'"
+                        aria-hidden="true"
+                    >
+                        <app-icon
+                            [icon]="item.properties.icon"
+                            [jsonSprites]="tagsService.jsonSprites()"
+                        ></app-icon>
+                    </div>
+
+                    <div class="change-copy">
+                        <strong
+                            >{{ item.properties._name ||
+                            ('MODAL_SELECTED_ITEM.NO_NAME' | translate)
+                            }}</strong
+                        >
+                        <span
+                            >{{ item.properties.primaryTag.key }}={{
+                            item.properties.primaryTag.value }}</span
+                        >
+                        @if (item.error) {
+                        <button
+                            class="inline-error"
+                            type="button"
+                            (click)="displayError(item.error)"
+                        >
+                            <mat-icon fontSet="material-symbols-rounded"
+                                >bug_report</mat-icon
+                            >
+                            {{ 'SEND_DATA.ERROR' | translate }}
+                        </button>
+                        } @if (isFeatureLocked(item)) {
+                        <span class="upload-lock">
+                            <mat-icon fontSet="material-symbols-rounded"
+                                >lock</mat-icon
+                            >
+                            {{ 'SEND_DATA.UPLOAD_LOCKED' | translate }}
+                        </span>
+                        }
+                    </div>
+
+                    <button
+                        mat-icon-button
+                        type="button"
+                        [attr.aria-label]="'A11Y.CENTER_FEATURE' | translate"
+                        (click)="centerToElement(item.geometry)"
+                    >
+                        <mat-icon fontSet="material-symbols-rounded"
+                            >my_location</mat-icon
+                        >
+                    </button>
+                </article>
+                } @empty {
+                <div class="empty-changes">
+                    <mat-icon fontSet="material-symbols-rounded"
+                        >check_circle</mat-icon
+                    >
+                    <p>{{ 'SEND_DATA.NO_PENDING_CHANGES' | translate }}</p>
                 </div>
-            </td>
-        </tr>
-    </table>
+                }
+            </div>
+        </section>
+    </div>
 
-    <!--[disabled]="summary.Total === 0 || isPushing"-->
-</ion-content>
-
-<ion-footer>
-    <!--  [disabled]="summary.Total === 0 || isPushing" ion-button block  -->
-    <ion-button
-        class="footerButton"
-        color="danger"
-        [disabled]="isPushing"
-        (click)="presentConfirm()"
-        >{{ 'SEND_DATA.DELETE' | translate}}</ion-button
-    >
-    <ion-button
-        class="footerButton"
-        [disabled]="!configService.user_info.connected || !featuresChanges || featuresChanges.length === 0 || isPushing"
-        (click)="pushDataToOsm(commentChangeset)"
-        >{{ 'SEND_DATA.SEND' | translate}}</ion-button
-    >
-</ion-footer>
+    <footer class="upload-actions">
+        <button
+            mat-button
+            data-testid="cancel-upload"
+            type="button"
+            [disabled]="uploadInFlight()"
+            (click)="back()"
+        >
+            {{ 'SHARED.CANCEL' | translate }}
+        </button>
+        <button
+            mat-flat-button
+            data-testid="upload-changes"
+            type="button"
+            [disabled]="!configService.userInfo().connected || featuresChanges().length === 0 || uploadInFlight() || !!activeJournal() || staleWindow()"
+            (click)="pushDataToOsm(commentChangeset())"
+        >
+            <mat-icon fontSet="material-symbols-rounded">cloud_upload</mat-icon>
+            @if (featuresChanges().length === 1) { {{ 'SEND_DATA.SEND_CHANGE' |
+            translate }} } @else { {{ 'SEND_DATA.SEND_CHANGES' | translate: {
+            count: featuresChanges().length } }} }
+        </button>
+    </footer>
+</main>

@@ -1,0 +1,50 @@
+:host {
+    position: sticky;
+    z-index: 20;
+    top: 0;
+    display: block;
+}
+
+.screen-toolbar {
+    min-height: 56px;
+    gap: 10px;
+    padding: 0 10px;
+    color: var(--osmgo-on-header);
+    background: var(--osmgo-header-surface);
+    box-shadow: 0 2px 10px var(--osmgo-shadow);
+
+    // Icon buttons default to the neutral on-surface colour, which is nearly
+    // invisible on the blue toolbar.
+    --mat-icon-button-icon-color: var(--osmgo-on-header);
+    --mat-icon-button-state-layer-color: var(--osmgo-on-header);
+    --mat-icon-button-ripple-color: var(--osmgo-on-header-ripple);
+}
+
+.screen-toolbar--safe-area {
+    min-height: calc(56px + env(safe-area-inset-top));
+    padding-top: env(safe-area-inset-top);
+    padding-inline: max(10px, env(safe-area-inset-left))
+        max(10px, env(safe-area-inset-right));
+}
+
+h1 {
+    flex: 1;
+    margin: 0;
+    overflow: hidden;
+    font-size: 21px;
+    font-weight: 680;
+    letter-spacing: -0.01em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+@media (min-width: 768px) {
+    .screen-toolbar {
+        padding-inline: 18px;
+    }
+
+    .screen-toolbar--safe-area {
+        padding-inline: max(18px, env(safe-area-inset-left))
+            max(18px, env(safe-area-inset-right));
+    }
+}

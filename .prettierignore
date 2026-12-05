@@ -1,6 +1,7 @@
 *.min.js
 android/
 fixture
+scripts/osmToOsmgo/flamegraph.html
 node_modules/
 package-lock.json
 package.json
@@ -9,3 +10,7 @@ www/
 yarn.lock
 .angular/
 coverage/
+playwright-report/
+test-results/
+src/environments/environment.prod.ts
+wFabien/

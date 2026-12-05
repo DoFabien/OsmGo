@@ -1,46 +1,221 @@
-.daysHeader {
-    display: flex;
-    align-items: center;
-    justify-content: space-evenly;
-
-    .dayBadge {
-        padding: 0.5em;
-        margin: 0.2em;
-        font-size: 1em;
-        user-select: none;
-        cursor: pointer;
-    }
+:host {
+    display: block;
+    height: 100%;
 }
 
-.timeGrid {
+.interval-dialog {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    max-height: calc(100dvh - 24px);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    background: var(--osmgo-surface-muted);
+}
 
-    .timeBlock {
+.dialog-header {
+    display: flex;
+    min-height: 58px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 12px;
+    background: var(--osmgo-surface);
+
+    > div {
         display: flex;
-        flex-direction: column;
+        min-width: 0;
+        align-items: center;
+        gap: 10px;
 
-        h3 {
-            text-align: center;
+        > mat-icon {
+            color: var(--osmgo-blue);
         }
     }
+
+    h2 {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 700;
+    }
 }
 
-.alertSelectADay {
-    text-align: center;
-    color: red;
-    padding: 12px 0px;
+.midnight-action {
+    min-width: 54px;
+    padding-inline: 6px;
+    color: var(--osmgo-ink-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+
+    &.is-active {
+        color: var(--osmgo-blue-dark);
+        background: var(--osmgo-blue-container);
+    }
 }
 
-.addInterval {
-    margin: 0px 10px;
+.dialog-content {
+    display: grid;
+    align-content: start;
+    gap: 12px;
+    overflow-y: auto;
+    padding: 12px 12px 22px;
 }
 
-#footer {
+.schedule-group {
+    display: grid;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid var(--osmgo-divider);
+    border-radius: 18px;
+    background: var(--osmgo-surface);
+}
+
+.group-header {
     display: flex;
-    padding: 0px 10px;
+    min-height: 32px;
     align-items: center;
-    .spacer {
-        flex-grow: 1;
+    justify-content: space-between;
+    gap: 8px;
+
+    h3 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 720;
+    }
+}
+
+.remove-group,
+.remove-time {
+    --mat-icon-button-icon-color: var(--osmgo-danger);
+    color: var(--osmgo-danger);
+}
+
+.days {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(38px, 1fr));
+    gap: 5px;
+}
+
+.day-button {
+    min-width: 0;
+    min-height: 42px;
+    padding-inline: 0;
+    border: 1px solid var(--osmgo-divider);
+    border-radius: 12px;
+    background: var(--osmgo-surface);
+    font-weight: 650;
+
+    &--selected {
+        border-color: var(--osmgo-blue);
+        background: var(--osmgo-blue-container);
+        color: var(--osmgo-blue-dark);
+    }
+}
+
+.day-warning {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0;
+    color: var(--osmgo-amber-text);
+    font-size: 13px;
+
+    mat-icon {
+        width: 18px;
+        height: 18px;
+        font-size: 18px;
+    }
+}
+
+.time-ranges {
+    display: grid;
+    gap: 8px;
+}
+
+.time-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 6px 8px 10px;
+    border: 1px solid var(--osmgo-divider);
+    border-radius: 14px;
+    background: var(--osmgo-surface-muted);
+}
+
+.time-card.has-issue {
+    border-color: var(--osmgo-error);
+}
+
+.time-message {
+    grid-column: 1 / -1;
+    margin: 0;
+    color: var(--osmgo-ink-muted);
+    font-size: 13px;
+
+    &.time-message--error {
+        color: var(--osmgo-error);
+    }
+}
+
+.time-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.add-interval,
+.add-group {
+    min-height: 44px;
+    border-radius: 13px;
+}
+
+.add-group {
+    border-style: dashed;
+    background: var(--osmgo-surface);
+    color: var(--osmgo-blue-dark);
+}
+
+footer {
+    display: flex;
+    min-height: 66px;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 9px 12px;
+    border-top: 1px solid var(--osmgo-divider);
+    background: var(--osmgo-surface);
+}
+
+.submit-button {
+    min-height: 44px;
+    border-radius: 13px;
+}
+
+@media (max-width: 420px) {
+    .dialog-content {
+        padding-inline: 8px;
+    }
+
+    .schedule-group {
+        padding-inline: 8px;
+    }
+
+    .days {
+        gap: 3px;
+    }
+
+    .day-button {
+        min-height: 40px;
+        font-size: 12px;
+    }
+
+    .time-card {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .time-grid {
+        grid-template-columns: 1fr;
+    }
+
+    footer {
+        justify-content: space-between;
     }
 }

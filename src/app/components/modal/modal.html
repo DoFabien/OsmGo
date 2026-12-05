@@ -1,295 +1,222 @@
-<div class="wrapper" [ngSwitch]="typeFiche">
-    <ion-fab class="toogleCodeButton">
-        <ion-fab-button size="small" (click)="toogleCode()">
-            <ion-icon *ngIf="displayCode" name="code-working"> </ion-icon>
-            <ion-icon *ngIf="!displayCode" name="code"> </ion-icon>
-        </ion-fab-button>
-    </ion-fab>
-
-    <!-- -------------------------SOF *ngSwitchCase="'Read'"------------------------------------ -->
-    <div *ngSwitchCase="'Read'" class="modal-content">
-        <ion-header>
-            <ion-toolbar>
-                <ion-title>
-                    {{(findElement(tags,{key:'name'}).value != '') ?
-                    findElement(tags,{key:'name'}).value :
-                    ('MODAL_SELECTED_ITEM.NO_NAME' | translate) }}
-                </ion-title>
-            </ion-toolbar>
-        </ion-header>
-        <div class="content">
-            <meta-card
-                *ngIf="feature.properties.meta"
-                [feature]="feature"
-                [displayCode]="displayCode"
-                [languageUi]="configService.getUiLanguage()"
-                [lastSurvey]="lastSurvey"
+<main class="object-editor" [attr.data-mode]="typeFiche">
+    @switch (typeFiche) { @case ('Edit') {
+    <mat-toolbar class="editor-toolbar editor-toolbar--edit">
+        <button
+            mat-icon-button
+            type="button"
+            [attr.aria-label]="'SHARED.CLOSE' | translate"
+            (click)="dismiss()"
+        >
+            <mat-icon fontSet="material-symbols-rounded">arrow_back</mat-icon>
+        </button>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <input
+                matInput
+                type="text"
+                [placeholder]="'MODAL_SELECTED_ITEM.PLACEHOLDER_NAME' | translate"
+                [attr.aria-label]="'MODAL_SELECTED_ITEM.PLACEHOLDER_NAME' | translate"
+                [attr.maxlength]="maxTagLength"
+                [(ngModel)]="nameTag().value"
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="words"
+            />
+            @if (nameTag().value.toString().length >= maxTagLength) {
+            <mat-hint
+                >{{ 'MODAL_SELECTED_ITEM.VALUE_LIMIT' | translate: { max:
+                maxTagLength } }}</mat-hint
             >
-            </meta-card>
+            }
+        </mat-form-field>
+        <button
+            mat-icon-button
+            type="button"
+            [class.is-active]="displayCode"
+            [matTooltip]="'A11Y.CODE' | translate"
+            [attr.aria-label]="'A11Y.CODE' | translate"
+            (click)="toogleCode()"
+        >
+            <mat-icon fontSet="material-symbols-rounded">code</mat-icon>
+        </button>
+    </mat-toolbar>
 
-            <app-alert
-                [tagConfig]="tagConfig"
-                [language]="this.configService.config.languageTags"
-                [countryCode]="this.configService.config.countryTags"
-                (fixDeprecated)="fixDeprecated($event)"
+    <div class="editor-content editor-content--edit">
+        <app-alert
+            [tagConfig]="tagConfig"
+            [language]="configService.config().languageTags"
+            [countryCode]="configService.config().countryTags"
+            [canFix]="canFixDeprecated()"
+            (fixDeprecated)="fixDeprecated($event)"
+        ></app-alert>
+        <primary-key
+            [displayCode]="displayCode"
+            [language]="configService.config().languageTags"
+            [tagConfig]="tagConfig"
+            [jsonSprites]="tagsService.jsonSprites()"
+            [isEditMode]="true"
+            [isBookmarked]="tagConfig | isBookmarked: tagsService.bookmarksIds()"
+            (openPrimaryTagModal)="openPrimaryTagModal()"
+            (toggleBookmark)="addOrRemoveBookmark(tagConfig)"
+        ></primary-key>
+
+        <div class="field-memory-actions">
+            @if (mode === 'Update') {
+            <button
+                mat-stroked-button
+                type="button"
+                [attr.aria-label]="'A11Y.COPY_FIELDS' | translate"
+                (click)="copyFields()"
             >
-            </app-alert>
-
-            <!--Primary Key-->
-            <primary-key
-                [displayCode]="displayCode"
-                [language]="configService.config.languageTags"
-                [tagConfig]="tagConfig"
-                [jsonSprites]="tagsService.jsonSprites"
-            >
-            </primary-key>
-
-            <survey-card
-                *ngIf="shouldShowSurveyCard()"
-                [feature]="feature"
-                (yes)="handleSurveyYes()"
-                (no)="handleSurveyNo()"
-            ></survey-card>
-
-            <div
-                *ngFor="let tag of tags | filterExcludeKeys:tagConfig:configService.config.countryTags:tagsService.primaryKeys:tagsService.presets | orderByPreset:tagConfig"
-            >
-                <read-presets
-                    *ngIf="tag.preset && tag.value !== ''; else readOtherTag"
-                    [displayCode]="displayCode"
-                    [tag]="tag"
-                    [preset]="tag.preset"
-                    [language]="this.configService.config.languageTags"
-                    [countryCode]="this.configService.config.countryTags"
+                <mat-icon fontSet="material-symbols-rounded"
+                    >content_copy</mat-icon
                 >
-                </read-presets>
-                <ng-template #readOtherTag>
-                    <read-other-tag [tag]="tag" *ngIf="!tag.preset ">
-                    </read-other-tag>
-                </ng-template>
-            </div>
+                {{ 'A11Y.COPY_FIELDS' | translate }}
+            </button>
+            } @if (hasSavedFields) {
+            <button
+                mat-stroked-button
+                class="restore-fields-action"
+                type="button"
+                [attr.aria-label]="
+                    'A11Y.PASTE_FIELDS'
+                        | translate: { category: fieldMemoryCategory }
+                "
+                (click)="restoreFields(tagId, tags)"
+            >
+                <mat-icon fontSet="material-symbols-rounded">restore</mat-icon>
+                {{ 'A11Y.PASTE_FIELDS' | translate: { category:
+                fieldMemoryCategory } }}
+            </button>
+            }
         </div>
 
-        <ion-footer>
-            <div
-                *ngIf="feature.properties['changeType']"
-                class="modifiedWarning"
-            >
-                <ion-icon name="warning"></ion-icon>
-                <span
-                    >{{ 'MODAL_SELECTED_ITEM.WARN_NODE_EDITED' | translate
-                    }}</span
-                >
-                <div class="spacer"></div>
-                <ion-button
-                    (click)="cancelChange()"
-                    color="danger"
-                    [disabled]="mapService.isProcessing | async"
-                >
-                    <ion-icon name="reload" slot="start"></ion-icon>
-                    {{ 'SHARED.CLEAR' | translate }}
-                </ion-button>
-            </div>
-
-            <div class="actions">
-                <div class="left section">
-                    <ion-button (click)="dismiss()" fill="clear">
-                        <ion-icon name="close" slot="start"></ion-icon>
-                        {{ 'SHARED.CLOSE' | translate }}
-                    </ion-button>
-                </div>
-                <div class="right section">
-                    <ion-button
-                        (click)="updateMode()"
-                        [disabled]="mapService.isProcessing | async"
-                    >
-                        <ion-icon name="pencil" slot="start"></ion-icon>
-                        {{ 'SHARED.EDIT' | translate }}
-                    </ion-button>
-                </div>
-            </div>
-        </ion-footer>
-    </div>
-
-    <!-- ------------------------- *ngSwitchCase="'EDIT'"------------------------------------ -->
-    <div *ngSwitchCase="'Edit'" class="modal-content">
-        <ion-header>
-            <ion-toolbar>
-                <ion-title>
-                    <ion-input
-                        type="text"
-                        clearInput="true"
-                        [placeholder]="'MODAL_SELECTED_ITEM.PLACEHOLDER_NAME' | translate"
-                        [(ngModel)]="findElement(tags,{key : 'name'}).value"
-                        autocorrect="off"
-                        autocapitalize="off"
-                    ></ion-input>
-                </ion-title>
-            </ion-toolbar>
-        </ion-header>
-
-        <div class="content">
-            <div class="top-actions">
-                <ion-fab>
-                    <ion-fab-button
-                        size="small"
-                        (click)="saveFields(tagId, tags)"
-                    >
-                        <ion-icon src="./assets/fa/copy-solid.svg"></ion-icon>
-                    </ion-fab-button>
-                </ion-fab>
-
-                <ion-fab style="margin-left: 45px" *ngIf="savedFields">
-                    <ion-fab-button
-                        size="small"
-                        (click)="restoreFields(tagId, tags)"
-                    >
-                        <ion-icon src="./assets/fa/paste-solid.svg"></ion-icon>
-                    </ion-fab-button>
-                </ion-fab>
-            </div>
-
-            <!--Alert-->
-            <app-alert
-                [tagConfig]="tagConfig"
-                [language]="this.configService.config.languageTags"
-                [countryCode]="this.configService.config.countryTags"
-                (fixDeprecated)="fixDeprecated($event)"
-            >
-            </app-alert>
-
-            <!--Primary key-->
-            <primary-key
+        <section
+            class="object-fields object-fields--edit"
+            [attr.aria-label]="'A11Y.OBJECT_FIELDS' | translate"
+        >
+            @for ( tag of tags | filterExcludeKeys : tagConfig :
+            configService.config().countryTags : tagsService.primaryKeys() :
+            tagsService.presets() | orderByPreset: tagConfig; track
+            trackTag(tag) ) { @if (isShownInOwnRow(tag)) { @let preset =
+            presetOf(tag); @if (preset) {
+            <edit-presets
+                [preset]="preset"
                 [displayCode]="displayCode"
-                [language]="configService.config.languageTags"
-                [tagConfig]="tagConfig"
-                [jsonSprites]="tagsService.jsonSprites"
-                [isEditMode]="true"
-                [isBookmarked]="tagConfig | isBookmarked:tagsService.bookmarksIds"
-                (openPrimaryTagModal)="openPrimaryTagModal()"
-                (toggleBookmark)="addOrRemoveBookmark(tagConfig)"
+                [tag]="tag"
+                [tags]="tags"
+                [language]="configService.config().languageTags"
+                (openPrimaryListModal)="openModalList(tag, preset)"
+                (addTags)="addPresetsTags($event)"
+                (tagChange)="applyTagSelection($event)"
+                (tagsPatch)="applyTagsPatch($event)"
+            ></edit-presets>
+            } @else {
+            <edit-other-tag
+                [tag]="tag"
+                (deleteTag)="deleteTag($event)"
+            ></edit-other-tag>
+            } } }
+        </section>
+
+        <button
+            class="add-field-button"
+            mat-stroked-button
+            type="button"
+            (click)="openModalAddTag()"
+        >
+            <mat-icon fontSet="material-symbols-rounded">add</mat-icon>
+            {{ 'SHARED.ADD' | translate }}
+        </button>
+    </div>
+
+    <footer class="editor-footer">
+        @if (feature.properties.changeType && !typing()) {
+        <div class="modified-warning">
+            <mat-icon fontSet="material-symbols-rounded"
+                >pending_actions</mat-icon
             >
-            </primary-key>
-
-            <!--Les presets-->
-            <!--Le reste des tags-->
-
-            <div
-                *ngFor="let tag of tags | filterExcludeKeys:tagConfig:configService.config.countryTags:tagsService.primaryKeys:tagsService.presets | orderByPreset:tagConfig"
+            <span
+                >{{ 'MODAL_SELECTED_ITEM.WARN_NODE_EDITED' | translate }}</span
             >
-                <edit-presets
-                    *ngIf="(tag.preset || tagsService.presets[tag.key.replace(':', '/')]) ; else editOtherTag"
-                    [preset]="tag.preset ? tag.preset : tagsService.presets[tag.key.replace(':', '/')]"
-                    [displayCode]="displayCode"
-                    [tag]="tag"
-                    [language]="this.configService.config.languageTags"
-                    (openPrimaryListModal)="openModalList(tag, (tag.preset ? tag.preset : tagsService.presets[tag.key.replace(':', '/')]))"
-                    (addTags)="addPresetsTags($event)"
-                >
-                </edit-presets>
-
-                <ng-template #editOtherTag>
-                    <edit-other-tag [tag]="tag" (deleteTag)="deleteTag($event)">
-                    </edit-other-tag>
-                </ng-template>
-            </div>
-
-            <!--Nouveaux tag-->
-            <ion-button
-                tappable
-                color="secondary"
-                (click)="openModalAddTag()"
-                style="margin: 5px 10px 10px"
-                expand="block"
+            <button
+                mat-button
+                type="button"
+                [disabled]="mapService.isProcessing()"
+                (click)="confirmCancelChange()"
             >
-                <ion-icon name="add"> </ion-icon>
-            </ion-button>
+                <mat-icon fontSet="material-symbols-rounded">undo</mat-icon>
+                {{ 'MAIN.SELECTION.REVERT_LOCAL' | translate }}
+            </button>
         </div>
+        }
 
-        <ion-footer>
-            <div
-                *ngIf="feature.properties['changeType']"
-                class="modifiedWarning"
+        <div class="footer-actions footer-actions--edit">
+            <button mat-button type="button" (click)="dismiss()">
+                {{ 'SHARED.CANCEL' | translate }}
+            </button>
+
+            <div class="secondary-actions">
+                @if (feature.properties.type === 'node') {
+                <button
+                    mat-icon-button
+                    data-testid="move-poi"
+                    type="button"
+                    [matTooltip]="'MAIN.BUTTONS.CONFIRM_MOVE' | translate"
+                    [attr.aria-label]="'MAIN.BUTTONS.CONFIRM_MOVE' | translate"
+                    [disabled]="isNodeUsedByWay(feature) || mapService.isProcessing()"
+                    (click)="moveOsmElement()"
+                >
+                    <mat-icon fontSet="material-symbols-rounded"
+                        >open_with</mat-icon
+                    >
+                </button>
+                } @if (mode === 'Update' && (feature.properties.type === 'node'
+                || buildingTagsWithoutPlace())) {
+                <button
+                    mat-icon-button
+                    class="delete-action"
+                    type="button"
+                    [matTooltip]="'SHARED.DELETE' | translate"
+                    [attr.aria-label]="'SHARED.DELETE' | translate"
+                    [disabled]="mapService.isProcessing()"
+                    (click)="presentConfirm()"
+                >
+                    <mat-icon fontSet="material-symbols-rounded"
+                        >delete</mat-icon
+                    >
+                </button>
+                }
+            </div>
+
+            @if (mode === 'Update') { @let changes = changedFieldCount();
+            <button
+                mat-flat-button
+                data-testid="save-poi"
+                type="button"
+                [disabled]="mapService.isProcessing()"
+                (click)="updateOsmElement(tagConfig)"
             >
-                <ion-icon name="warning"></ion-icon>
-                <span
-                    >{{ 'MODAL_SELECTED_ITEM.WARN_NODE_EDITED' | translate
-                    }}</span
-                >
-                <div class="spacer"></div>
-                <ion-button
-                    (click)="cancelChange()"
-                    color="danger"
-                    [disabled]="mapService.isProcessing | async"
-                >
-                    <ion-icon name="reload" slot="start"></ion-icon>
-                    {{ 'SHARED.CLEAR' | translate }}
-                </ion-button>
-            </div>
-
-            <div class="actions">
-                <div class="left section">
-                    <ion-button tappable (click)="dismiss()" fill="clear">
-                        <ion-icon name="close" slot="start"></ion-icon>
-                        {{ 'SHARED.CLOSE' | translate }}
-                    </ion-button>
-                </div>
-                <div class="middle section">
-                    <ion-button
-                        tappable
-                        *ngIf="feature.properties.type === 'node'"
-                        [disabled]="feature.properties.usedByWays || (mapService.isProcessing | async)"
-                        (click)="moveOsmElement()"
-                    >
-                        <ion-icon name="move"></ion-icon>
-                    </ion-button>
-
-                    <ion-button
-                        tappable
-                        color="danger"
-                        *ngIf="feature.properties.type == 'node' && mode=='Update'"
-                        [disabled]="(mapService.isProcessing | async)"
-                        (click)="presentConfirm(feature)"
-                    >
-                        <ion-icon name="trash"></ion-icon>
-                    </ion-button>
-                </div>
-                <div class="right section">
-                    <ion-button
-                        tappable
-                        color="secondary"
-                        *ngIf="mode =='Update'"
-                        [disabled]="mapService.isProcessing | async"
-                        (click)="updateOsmElement(tagConfig)"
-                    >
-                        <ion-icon name="checkmark" slot="start"></ion-icon>
-                        {{ 'SHARED.SAVE' | translate }}
-                    </ion-button>
-
-                    <ion-button
-                        tappable
-                        color="secondary"
-                        *ngIf="mode =='Create'"
-                        [disabled]="mapService.isProcessing | async"
-                        (click)="createOsmElement(tagConfig)"
-                    >
-                        <ion-icon name="checkmark" slot="start"></ion-icon>
-                        {{ 'SHARED.CREATE' | translate }}
-                    </ion-button>
-                </div>
-            </div>
-        </ion-footer>
+                <mat-icon fontSet="material-symbols-rounded">check</mat-icon>
+                {{ saveLabelKey(changes) | translate: { count: changes } }}
+            </button>
+            } @else if (mode === 'Create') {
+            <button
+                mat-flat-button
+                data-testid="create-poi"
+                type="button"
+                [disabled]="mapService.isProcessing()"
+                (click)="createOsmElement(tagConfig)"
+            >
+                <mat-icon fontSet="material-symbols-rounded">add</mat-icon>
+                {{ 'SHARED.CREATE' | translate }}
+            </button>
+            }
+        </div>
+    </footer>
+    } @case ('Loading') {
+    <div class="editor-loading" role="status">
+        <mat-spinner diameter="48"></mat-spinner>
+        <p>{{ 'MODAL_SELECTED_ITEM.LOADING' | translate }}</p>
     </div>
-    <!--EOF *ngSwitchCase="'Update'"-->
-    <div *ngSwitchCase="'Loading'" class="modal-content">
-        <ion-header>
-            <ion-toolbar>
-                <ion-title> Loading... </ion-title>
-            </ion-toolbar>
-        </ion-header>
-        <ion-content>
-            <h1>Loading ...</h1>
-        </ion-content>
-        <ion-footer> </ion-footer>
-    </div>
-</div>
+    } }
+</main>

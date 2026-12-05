@@ -1,24 +1,32 @@
-import { Component, Input, Output, EventEmitter } from '@angular/core'
+import { Component, computed, input, output } from '@angular/core'
+import { MatButtonModule } from '@angular/material/button'
+import { MatIconModule } from '@angular/material/icon'
+import { TranslateModule } from '@ngx-translate/core'
+import type { OsmGoFeature } from '@osmgo/type'
 
 @Component({
     selector: 'survey-card',
     styleUrls: ['SurveyCard.scss'],
     templateUrl: './SurveyCard.html',
+    imports: [MatButtonModule, MatIconModule, TranslateModule],
 })
 export class SurveyCard {
-    @Output() yes = new EventEmitter()
-    @Output() no = new EventEmitter()
+    readonly yes = output<void>()
+    readonly no = output<void>()
 
-    @Input() feature
-    constructor() {}
+    readonly feature = input.required<OsmGoFeature>()
+    readonly disabled = input(false)
+    /** Whether "No" can remove the object; a point can by default. */
+    readonly removable = input<boolean>()
+    readonly canSayNo = computed(
+        () => this.removable() ?? this.feature().properties.type === 'node'
+    )
 
-    ngOnInit(): void {}
-
-    handleYes() {
+    handleYes(): void {
         this.yes.emit()
     }
 
-    handleNo() {
+    handleNo(): void {
         this.no.emit()
     }
 }

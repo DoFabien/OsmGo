@@ -1,10 +1,7 @@
 import { HttpClient } from '@angular/common/http'
-import { Observable, from, forkJoin } from 'rxjs'
-import { map } from 'rxjs/operators'
-import { Injectable } from '@angular/core'
-import { Storage } from '@ionic/storage-angular'
-import { ConfigService } from '@services/config.service'
-import {
+import { computed, inject, isDevMode, Service, signal } from '@angular/core'
+import { requireValidOsmTag } from '@app/utils/osm-tags'
+import type {
     JsonSprites,
     OsmGoFeature,
     Preset,
@@ -13,24 +10,130 @@ import {
     TagConfig,
     TagsJson,
 } from '@osmgo/type'
+import { AppStorage } from '@services/app-storage.service'
+import {
+    CATALOG_CACHE_SCHEMA_VERSION,
+    type CatalogCache,
+    requireCatalogCache,
+    requirePresetCatalog,
+    requireSpriteCatalog,
+    requireTagsCatalog,
+} from '@services/catalog-validation'
+import { defer, forkJoin, from, type Observable, of, throwError } from 'rxjs'
+import {
+    catchError,
+    finalize,
+    map,
+    shareReplay,
+    switchMap,
+    tap,
+} from 'rxjs/operators'
 
-@Injectable({ providedIn: 'root' })
+export interface SavedField {
+    tags: Tag[]
+}
+
+export interface CatalogLoadMetric {
+    characters: number
+    downloadMs: number
+    parseMs: number
+    indexMs?: number
+}
+
+type CatalogResource = 'tags' | 'presets' | 'brands' | 'sprites'
+type CatalogTimedPhase = 'parseMs' | 'indexMs'
+
+// These development-only budgets surface meaningful regressions without
+// turning device-dependent timings into production startup failures.
+const catalogPerformanceBudgets: Record<
+    CatalogResource,
+    Partial<Record<CatalogTimedPhase, number>>
+> = {
+    tags: { parseMs: 250, indexMs: 50 },
+    presets: { parseMs: 150 },
+    brands: { parseMs: 250 },
+    sprites: { parseMs: 50 },
+}
+
+export class CustomTagError extends Error {
+    constructor(
+        readonly code: 'invalid' | 'collision',
+        options?: ErrorOptions
+    ) {
+        super(`Could not create custom tag: ${code}.`, options)
+    }
+}
+
+@Service()
 export class TagsService {
-    lastTagsUsedIds: string[]
+    private readonly http = inject(HttpClient)
+    readonly localStorage = inject(AppStorage)
 
-    bookmarksIds: string[] = []
-    savedFields: Record<string, any> = {}
-    tags: TagConfig[]
-    userTags: TagConfig[]
-    primaryKeys: string[] = []
-    presets: Record<string, Preset> = {}
-    hiddenTagsIds: string[]
+    private readonly lastTagsUsedIdsState = signal<string[]>([])
+    readonly lastTagsUsedIds = this.lastTagsUsedIdsState.asReadonly()
+    private readonly bookmarksIdsState = signal<string[]>([])
+    readonly bookmarksIds = this.bookmarksIdsState.asReadonly()
+    private readonly hiddenTagsIdsState = signal<string[]>([])
+    readonly hiddenTagsIds = this.hiddenTagsIdsState.asReadonly()
 
-    basemaps
-    jsonSprites: JsonSprites
+    savedFields: Record<string, SavedField> = {}
+    private readonly tagsState = signal<TagConfig[]>([])
+    readonly tags = this.tagsState.asReadonly()
+    private readonly tagsByIdState = signal<Record<string, TagConfig>>({})
+    readonly tagsById = this.tagsByIdState.asReadonly()
+    /**
+     * What the converter reads to match and style an object: no labels, terms,
+     * descriptions or fields. Copying it to the worker costs a fraction of the
+     * full catalog.
+     */
+    readonly converterTags = computed<TagConfig[]>(() =>
+        this.tags().map(
+            ({
+                id,
+                tags,
+                addTags,
+                icon,
+                markerColor,
+                deprecated,
+                replace,
+                searchable,
+                matchScore,
+            }: TagConfig) => ({
+                id,
+                tags,
+                ...(addTags ? { addTags } : {}),
+                icon,
+                markerColor,
+                ...(deprecated ? { deprecated } : {}),
+                ...(deprecated && replace ? { replace } : {}),
+                ...(searchable === false ? { searchable } : {}),
+                ...(matchScore !== undefined ? { matchScore } : {}),
+                presets: [],
+                geometry: [],
+            })
+        )
+    )
+    private readonly catalogMetricsState = signal<
+        Partial<
+            Record<'tags' | 'presets' | 'brands' | 'sprites', CatalogLoadMetric>
+        >
+    >({})
+    readonly catalogMetrics = this.catalogMetricsState.asReadonly()
+    userTags: TagConfig[] = []
+    private readonly userTagsRecoveryWarningState = signal(false)
+    readonly userTagsRecoveryWarning =
+        this.userTagsRecoveryWarningState.asReadonly()
+    private readonly primaryKeysState = signal<string[]>([])
+    readonly primaryKeys = this.primaryKeysState.asReadonly()
+    private readonly presetsState = signal<Record<string, Preset>>({})
+    readonly presets = this.presetsState.asReadonly()
+    private readonly brandPresetsLoadedState = signal(false)
+    readonly brandPresetsLoaded = this.brandPresetsLoadedState.asReadonly()
+    private brandPresetsRequest$?: Observable<Record<string, Preset>>
+    private readonly jsonSpritesState = signal<JsonSprites>({})
+    readonly jsonSprites = this.jsonSpritesState.asReadonly()
 
     defaultHiddenTagsIds: string[] = [
-        'highway/pedestrian_area',
         'highway/footway',
         'highway/motorway',
         'highway/trunk',
@@ -162,52 +265,62 @@ export class TagsService {
         'building/office',
     ]
 
-    constructor(
-        private http: HttpClient,
-        public localStorage: Storage,
-        public configService: ConfigService
-    ) {}
-
     getTagConfigFromTagsID(tagIds: string[]): TagConfig[] {
-        return this.tags.filter((tag) => tagIds.includes(tag.id))
+        const tagsById = this.tagsById()
+        return tagIds.flatMap((tagId) =>
+            tagsById[tagId] ? [tagsById[tagId]] : []
+        )
     }
 
     setBookMarksIds(bookmarksIds: string[]): void {
-        this.localStorage.set('bookmarksIds', bookmarksIds)
-        this.bookmarksIds = bookmarksIds
+        const normalizedIds = [...new Set(bookmarksIds.filter(Boolean))]
+        const hiddenIds = this.hiddenTagsIds().filter(
+            (hiddenId) => !normalizedIds.includes(hiddenId)
+        )
+        if (hiddenIds.length !== this.hiddenTagsIds().length) {
+            this.setHiddenTagsIds(hiddenIds)
+        }
+        this.localStorage.set('bookmarksIds', normalizedIds)
+        this.bookmarksIdsState.set(normalizedIds)
     }
 
     setLastTagsUsedIds(lastTagsUsedIds: string[]): void {
         this.localStorage.set('lastTagsUsedIds', lastTagsUsedIds)
-        this.lastTagsUsedIds = lastTagsUsedIds
+        this.lastTagsUsedIdsState.set(lastTagsUsedIds)
     }
 
     removeBookMark(tag: TagConfig): void {
-        this.bookmarksIds = this.bookmarksIds.filter((b) => b !== tag.id)
-        this.setBookMarksIds(this.bookmarksIds)
+        this.setBookMarksIds(
+            this.bookmarksIds().filter((bookmarkId) => bookmarkId !== tag.id)
+        )
     }
 
-    addBookMark(tag: TagConfig): TagConfig {
-        if (this.bookmarksIds.includes(tag.id)) {
+    addBookMark(tag: TagConfig): void {
+        if (this.bookmarksIds().includes(tag.id)) {
             return
         }
-        let currentTag = this.tags.find((t) => t.id === tag.id)
+        this.removeHiddenTag(tag)
+        const currentTag = this.tagsById()[tag.id]
         if (!currentTag) {
             this.addUserTags(tag)
         }
-        this.bookmarksIds = [tag.id, ...this.bookmarksIds]
-
-        this.setBookMarksIds(this.bookmarksIds)
-        // TODO : si tag inconnu => ajouter à userTag
-        return currentTag
+        this.setBookMarksIds([tag.id, ...this.bookmarksIds()])
     }
 
     loadBookMarksIds$(): Observable<string[]> {
         return from(this.localStorage.get('bookmarksIds')).pipe(
             map((bookmarksIds: string[]) => {
-                bookmarksIds = bookmarksIds ? bookmarksIds : []
-                this.bookmarksIds = bookmarksIds
-                return bookmarksIds
+                const normalizedIds = [
+                    ...new Set((bookmarksIds ?? []).filter(Boolean)),
+                ]
+                const hiddenIds = this.hiddenTagsIds().filter(
+                    (hiddenId) => !normalizedIds.includes(hiddenId)
+                )
+                if (hiddenIds.length !== this.hiddenTagsIds().length) {
+                    this.setHiddenTagsIds(hiddenIds)
+                }
+                this.bookmarksIdsState.set(normalizedIds)
+                return normalizedIds
             })
         )
     }
@@ -216,37 +329,49 @@ export class TagsService {
     loadHiddenTagsIds$(): Observable<string[]> {
         return from(this.localStorage.get('hiddenTagsIds')).pipe(
             map((hiddenTagsIds: string[]) => {
-                hiddenTagsIds = hiddenTagsIds
-                    ? hiddenTagsIds
-                    : [...this.defaultHiddenTagsIds]
-                this.hiddenTagsIds = hiddenTagsIds
-                return hiddenTagsIds
+                const normalizedIds = [
+                    ...new Set(
+                        (hiddenTagsIds ?? this.defaultHiddenTagsIds).filter(
+                            (hiddenId) =>
+                                hiddenId &&
+                                !this.bookmarksIds().includes(hiddenId)
+                        )
+                    ),
+                ]
+                this.hiddenTagsIdsState.set(normalizedIds)
+                return normalizedIds
             })
         )
     }
 
     setHiddenTagsIds(hiddenTagsIds: string[]): void {
-        this.localStorage.set('hiddenTagsIds', hiddenTagsIds)
-        this.hiddenTagsIds = hiddenTagsIds
+        const normalizedIds = [
+            ...new Set(
+                hiddenTagsIds.filter(
+                    (hiddenId) =>
+                        hiddenId && !this.bookmarksIds().includes(hiddenId)
+                )
+            ),
+        ]
+        this.localStorage.set('hiddenTagsIds', normalizedIds)
+        this.hiddenTagsIdsState.set(normalizedIds)
     }
 
     removeHiddenTag(tag: TagConfig): void {
         if (!tag.id) {
             return
         }
-        const newHiddenTags = this.hiddenTagsIds.filter((t) => t !== tag.id)
+        const newHiddenTags = this.hiddenTagsIds().filter((t) => t !== tag.id)
         this.setHiddenTagsIds(newHiddenTags)
     }
 
     addHiddenTag(tag: TagConfig): void {
-        // => hide a tag
         if (!tag.id) {
             return
         }
-        if (!this.hiddenTagsIds.includes(tag.id)) {
-            const newHiddenTags = [tag.id, ...this.hiddenTagsIds]
+        if (!this.hiddenTagsIds().includes(tag.id)) {
+            const newHiddenTags = [tag.id, ...this.hiddenTagsIds()]
             this.setHiddenTagsIds(newHiddenTags)
-            // delete bookmark...
             this.removeBookMark(tag)
         }
     }
@@ -264,40 +389,59 @@ export class TagsService {
         return from(this.localStorage.get('lastTagsUsedIds')).pipe(
             map((lastTagsUsedIds: string[]) => {
                 lastTagsUsedIds = lastTagsUsedIds ? lastTagsUsedIds : []
-                this.lastTagsUsedIds = lastTagsUsedIds
+                this.lastTagsUsedIdsState.set(lastTagsUsedIds)
                 return lastTagsUsedIds
             })
         )
     }
 
-    addTagTolastTagsUsed(tagId: string): TagConfig {
+    addTagTolastTagsUsed(tagId: string): TagConfig | undefined {
         if (!tagId) {
             return
         }
-        if (this.lastTagsUsedIds.includes(tagId)) {
-            this.lastTagsUsedIds = this.lastTagsUsedIds.filter(
-                (tu) => tu !== tagId
-            )
-        }
-        let currentTag = this.tags.find((t) => t.id === tagId)
+        const previousTagIds = this.lastTagsUsedIds().filter(
+            (previousTagId) => previousTagId !== tagId
+        )
+        const currentTag = this.tagsById()[tagId]
         if (!currentTag) {
             return
         }
 
-        this.lastTagsUsedIds = [tagId, ...this.lastTagsUsedIds].slice(0, 20)
-
-        this.setLastTagsUsedIds(this.lastTagsUsedIds)
+        this.setLastTagsUsedIds([tagId, ...previousTagIds].slice(0, 20))
         return currentTag
     }
 
     loadUserTags$(): Observable<TagConfig[]> {
-        return from(this.localStorage.get('userTags')).pipe(
-            map((userTags: TagConfig[]) => {
-                userTags = userTags ? userTags : []
-                this.userTags = userTags
-                return userTags
-            })
+        return from(this.loadValidatedUserTags())
+    }
+
+    private async loadValidatedUserTags(): Promise<TagConfig[]> {
+        const persisted = await this.localStorage.get<unknown>('userTags')
+        const source = Array.isArray(persisted) ? persisted : []
+        const userTags = source.filter(
+            (tag): tag is TagConfig =>
+                !!tag &&
+                typeof tag === 'object' &&
+                typeof (tag as { id?: unknown }).id === 'string' &&
+                (tag as { id: string }).id.trim() !== '' &&
+                !!(tag as { tags?: unknown }).tags &&
+                typeof (tag as { tags: unknown }).tags === 'object' &&
+                !Array.isArray((tag as { tags: unknown }).tags)
         )
+        const corrupted =
+            (persisted !== null &&
+                persisted !== undefined &&
+                !Array.isArray(persisted)) ||
+            userTags.length !== source.length
+        this.userTagsRecoveryWarningState.set(corrupted)
+        if (corrupted) {
+            await Promise.allSettled([
+                this.localStorage.set('userTagsCorrupted', persisted),
+                this.localStorage.set('userTags', userTags),
+            ])
+        }
+        this.userTags = userTags
+        return userTags
     }
 
     setUserTags(userTags: TagConfig[]): void {
@@ -310,17 +454,61 @@ export class TagsService {
         if (this.userTags.find((t) => t.id === newTagId)) {
             return
         }
-        newTag.geometry = ['point', 'vertex', 'line', 'area']
-        newTag.icon = 'maki-circle-custom'
-        newTag.markerColor = '#000000'
-        this.userTags = [...this.userTags, newTag]
-        this.tags = [...this.tags, newTag]
+        const normalizedTag: TagConfig = {
+            ...newTag,
+            tags: { ...newTag.tags },
+            geometry: ['point', 'vertex', 'line', 'area'],
+            icon: 'maki-circle-custom',
+            markerColor: '#000000',
+        }
+        this.userTags = [...this.userTags, normalizedTag]
+        if (!this.tagsById()[newTagId]) {
+            this.setTags([...this.tags(), normalizedTag])
+        }
         this.setUserTags(this.userTags)
     }
 
-    loadSavedFields$(): Observable<Record<string, any>> {
+    addCustomTag(keyInput: unknown, valueInput: unknown): TagConfig {
+        let key: string
+        let value: string
+        try {
+            ;({ key, value } = requireValidOsmTag(keyInput, valueInput))
+        } catch (cause) {
+            throw new CustomTagError('invalid', { cause })
+        }
+
+        const semanticMatches = this.tags().filter((tag) => {
+            const entries = Object.entries(tag.tags)
+            return (
+                entries.length === 1 &&
+                entries[0][0] === key &&
+                String(entries[0][1]).normalize('NFC') === value
+            )
+        })
+        if (semanticMatches.length === 1) return semanticMatches[0]
+        if (semanticMatches.length > 1) {
+            throw new CustomTagError('collision')
+        }
+
+        const id = `${encodeURIComponent(key)}/${encodeURIComponent(value)}`
+        if (this.tagsById()[id]) throw new CustomTagError('collision')
+        const customTag: TagConfig = {
+            icon: 'maki-circle-custom',
+            markerColor: '#000000',
+            geometry: ['point', 'vertex', 'line', 'area'],
+            lbl: { en: `${key} = ${value}` },
+            presets: [],
+            id,
+            tags: { [key]: value },
+            isUserTag: true,
+        }
+        this.addUserTags(customTag)
+        return this.tagsById()[id] ?? customTag
+    }
+
+    loadSavedFields$(): Observable<Record<string, SavedField>> {
         return from(this.localStorage.get('savedFields')).pipe(
-            map((d: Record<string, any>) => {
+            map((d: Record<string, SavedField> | null | undefined) => {
                 const res = d ? d : {}
                 this.savedFields = res
                 return res
@@ -328,114 +516,249 @@ export class TagsService {
         )
     }
 
-    addSavedField(tagId: string, tags: TagConfig[]): void {
-        if (!this.savedFields[tagId]) {
-            this.savedFields[tagId] = {}
-        }
-        this.savedFields[tagId]['tags'] = tags
-        // .tags = tags;
+    addSavedField(tagId: string, tags: Tag[]): void {
+        this.savedFields[tagId] = { tags }
         this.localStorage.set('savedFields', this.savedFields)
     }
 
-    findPkey(featureOrTags: OsmGoFeature | Tag[]): PrimaryTag {
-        const pkeys = this.primaryKeys
-        if (
-            !Array.isArray(featureOrTags) &&
-            featureOrTags.properties &&
-            featureOrTags.properties.tags
-        ) {
-            for (let k in featureOrTags.properties.tags) {
-                if (pkeys.includes(k)) {
-                    return { key: k, value: featureOrTags.properties.tags[k] }
-                }
-                return undefined
-            }
-        } else if (Array.isArray(featureOrTags)) {
-            for (let t of featureOrTags) {
-                if (pkeys.includes(t.key)) {
-                    return { key: t.key, value: t.value }
-                }
-            }
-            return undefined
+    // Same rule as the converter: the highest priority primary key wins, not
+    // the first one met in the tags.
+    findPkey(featureOrTags: OsmGoFeature | Tag[]): PrimaryTag | undefined {
+        const tags = Array.isArray(featureOrTags)
+            ? featureOrTags
+            : Object.entries(featureOrTags.properties?.tags ?? {}).map(
+                  ([key, value]) => ({ key, value })
+              )
+        let fallback: PrimaryTag | undefined
+        for (const key of this.primaryKeys()) {
+            const tag = tags.find((candidate) => candidate.key === key)
+            if (!tag) continue
+            if (tag.value !== '') return { key, value: tag.value }
+            fallback ??= { key, value: tag.value }
         }
+        return fallback
     }
 
     getTagsConfig$(): Observable<TagsJson> {
-        return this.http.get(`assets/tagsAndPresets/tags.json`).pipe(
-            map((tagsConfig: TagsJson) => {
-                this.primaryKeys = tagsConfig.primaryKeys
+        return this.loadJsonAsset$<TagsJson>(
+            `assets/tagsAndPresets/tags.json`,
+            'tags',
+            requireTagsCatalog
+        ).pipe(
+            map((tagsConfig) => {
+                this.primaryKeysState.set(tagsConfig.primaryKeys)
                 return tagsConfig
             })
         )
     }
 
-    // loadBaseMaps$() {
-    //     return this.http.get(`assets/tagsAndPresets/basemap.json`)
-    //         .pipe(
-    //             map(baseMaps => {
-    //                 this.configService.baseMapSources = baseMaps;
-    //                 return baseMaps
-    //             })
-    //         )
-    // }
-
     loadPresets$(): Observable<Record<string, Preset>> {
-        return this.http.get(`assets/tagsAndPresets/presets.json`).pipe(
-            map((p: Record<string, Preset>) => {
+        return this.loadJsonAsset$<Record<string, Preset>>(
+            `assets/tagsAndPresets/presets.json`,
+            'presets',
+            (value) => requirePresetCatalog(value, 'presets')
+        ).pipe(
+            map((p) => {
                 const json = p
                 for (const k in json) {
                     json[k]._id = k
                 }
-                this.presets = json
+                this.presetsState.set(json)
                 return json
             })
         )
     }
 
+    loadBrandPresets$(): Observable<Record<string, Preset>> {
+        if (this.brandPresetsLoaded()) return of(this.presets())
+        if (this.brandPresetsRequest$) return this.brandPresetsRequest$
+
+        this.brandPresetsRequest$ = this.loadJsonAsset$<Record<string, Preset>>(
+            `assets/tagsAndPresets/brandPresets.json`,
+            'brands',
+            (value) => requirePresetCatalog(value, 'brands')
+        ).pipe(
+            tap((brandPresets) => {
+                for (const [id, preset] of Object.entries(brandPresets)) {
+                    preset._id = id
+                }
+                this.presetsState.update((presets) => ({
+                    ...presets,
+                    ...brandPresets,
+                }))
+                this.brandPresetsLoadedState.set(true)
+            }),
+            map(() => this.presets()),
+            finalize(() => {
+                this.brandPresetsRequest$ = undefined
+            }),
+            shareReplay({ bufferSize: 1, refCount: false })
+        )
+        return this.brandPresetsRequest$
+    }
+
     loadJsonSprites$(): Observable<JsonSprites> {
         const devicePixelRatio = window.devicePixelRatio > 1 ? 2 : 1
         const url =
-            devicePixelRatio == 1
+            devicePixelRatio === 1
                 ? `assets/mapStyle/sprites/sprites.json`
                 : `assets/mapStyle/sprites/sprites@2x.json`
-        return (
-            this.http
-                .get(url)
-                // .get('assets/iconsSprites@x' + devicePixelRatio + '.json')
-                .pipe(
-                    map((jsonSprites: JsonSprites) => {
-                        this.jsonSprites = jsonSprites
-                        return jsonSprites
-                    })
-                )
+        return this.loadJsonAsset$(url, 'sprites', requireSpriteCatalog).pipe(
+            map((jsonSprites) => {
+                this.jsonSpritesState.set(jsonSprites)
+                return jsonSprites
+            })
         )
     }
 
     loadTags$(): Observable<TagConfig[]> {
         return forkJoin(this.getTagsConfig$(), this.loadUserTags$()).pipe(
             map(([tagsConfig, userTags]: [TagsJson, TagConfig[]]) => {
-                let tags: TagConfig[] = [...tagsConfig.tags, ...userTags]
-                this.tags = tags
+                // Built-in definitions are authoritative; user tags only fill
+                // IDs that are absent from the generated catalog.
+                const builtInIds = new Set(tagsConfig.tags.map((tag) => tag.id))
+                const tags: TagConfig[] = [
+                    ...tagsConfig.tags,
+                    ...userTags.filter((tag) => !builtInIds.has(tag.id)),
+                ]
+                this.setTags(tags)
                 return tags
             })
         )
     }
 
-    // loadtagsAndPresets$() {
-    //     return forkJoin(
-    //         this.loadJsonSprites$(),
-    //         this.loadPresets$(),
-    //         this.loadTags$(),
-    //         this.loadBaseMaps$(),
-    //         this.loadBookMarksIds$(),
-    //         this.loadLastTagsUsedIds$(),
-    //         this.loadHiddenTagsIds$()
-    //     )
-    //     .pipe(
-    //         map( ([jsonSprites, presets, tagsConfig, baseMaps, bookmarksIds, lastTagsUsedIds, userTags, hiddenTagsIds]) => {
+    private setTags(tags: TagConfig[]): void {
+        const startedAt = performance.now()
+        const tagsById = Object.fromEntries(tags.map((tag) => [tag.id, tag]))
+        const indexMs = performance.now() - startedAt
+        this.tagsState.set(tags)
+        this.tagsByIdState.set(tagsById)
+        const currentMetric = this.catalogMetricsState().tags
+        this.recordCatalogMetric('tags', {
+            characters: currentMetric?.characters ?? 0,
+            downloadMs: currentMetric?.downloadMs ?? 0,
+            parseMs: currentMetric?.parseMs ?? 0,
+            indexMs,
+        })
+    }
 
-    //                 return [jsonSprites, presets, tagsConfig, baseMaps, bookmarksIds, lastTagsUsedIds, userTags, hiddenTagsIds]
-    //         } )
-    //     )
-    // }
+    private loadJsonAsset$<T>(
+        url: string,
+        resource: 'tags' | 'presets' | 'brands' | 'sprites',
+        validate: (value: unknown) => T
+    ): Observable<T> {
+        return defer(() => {
+            const requestedAt = performance.now()
+            return this.http.get(url, { responseType: 'text' }).pipe(
+                map((response) => {
+                    const receivedAt = performance.now()
+                    const parseStartedAt = performance.now()
+                    // Production receives text so JSON parsing can be timed.
+                    // Object responses keep lightweight test doubles possible.
+                    const parsed: unknown =
+                        typeof response === 'string'
+                            ? JSON.parse(response)
+                            : response
+                    const validated = validate(parsed)
+                    const parsedAt = performance.now()
+                    const currentMetric = this.catalogMetricsState()[resource]
+                    this.recordCatalogMetric(resource, {
+                        characters:
+                            typeof response === 'string'
+                                ? response.length
+                                : JSON.stringify(response).length,
+                        downloadMs: receivedAt - requestedAt,
+                        parseMs: parsedAt - parseStartedAt,
+                        ...(currentMetric?.indexMs === undefined
+                            ? {}
+                            : { indexMs: currentMetric.indexMs }),
+                    })
+                    return validated
+                }),
+                switchMap((value) =>
+                    this.storeCatalogFallback$(resource, value)
+                ),
+                catchError((sourceError: unknown) =>
+                    this.loadCatalogFallback$(resource, validate, sourceError)
+                )
+            )
+        })
+    }
+
+    private recordCatalogMetric(
+        resource: CatalogResource,
+        metric: CatalogLoadMetric
+    ): void {
+        this.catalogMetricsState.update((metrics) => ({
+            ...metrics,
+            [resource]: metric,
+        }))
+        if (!isDevMode()) return
+
+        const budgets = catalogPerformanceBudgets[resource]
+        for (const phase of ['parseMs', 'indexMs'] as const) {
+            const durationMs = metric[phase]
+            const budgetMs = budgets[phase]
+            if (
+                durationMs !== undefined &&
+                budgetMs !== undefined &&
+                durationMs > budgetMs
+            ) {
+                console.warn(
+                    `Catalog ${resource} ${phase} exceeded its development budget.`,
+                    { durationMs, budgetMs, characters: metric.characters }
+                )
+            }
+        }
+    }
+
+    private storeCatalogFallback$<T>(
+        resource: CatalogResource,
+        value: T
+    ): Observable<T> {
+        const cache: CatalogCache<T> = {
+            schemaVersion: CATALOG_CACHE_SCHEMA_VERSION,
+            value,
+        }
+        return defer(() =>
+            from(this.localStorage.set(this.catalogCacheKey(resource), cache))
+        ).pipe(
+            map(() => value),
+            catchError((error: unknown) => {
+                console.warn(`Could not cache the ${resource} catalog.`, error)
+                return of(value)
+            })
+        )
+    }
+
+    private loadCatalogFallback$<T>(
+        resource: CatalogResource,
+        validate: (value: unknown) => T,
+        sourceError: unknown
+    ): Observable<T> {
+        return defer(() =>
+            from(this.localStorage.get<unknown>(this.catalogCacheKey(resource)))
+        ).pipe(
+            map((cached) => requireCatalogCache(cached, validate).value),
+            tap(() =>
+                console.warn(
+                    `Using the last valid ${resource} catalog.`,
+                    sourceError
+                )
+            ),
+            catchError((cacheError: unknown) =>
+                throwError(
+                    () =>
+                        new Error(
+                            `Could not load a valid ${resource} catalog.`,
+                            { cause: sourceError ?? cacheError }
+                        )
+                )
+            )
+        )
+    }
+
+    private catalogCacheKey(resource: CatalogResource): string {
+        return `catalogCache:v${CATALOG_CACHE_SCHEMA_VERSION}:${resource}`
+    }
 }

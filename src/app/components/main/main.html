@@ -1,196 +1,125 @@
-<!-- <div class="loadingFullScreen" *ngIf="loading" >
-		<div style="width: 100%;text-align: center; padding: 3em;"> 
-			{{ 'SHARED.LOADING' | translate}}
-		</div>
-		<div style="width: 100%;text-align: center; "> 
-			<ion-spinner></ion-spinner>
-		</div>	
-</div> -->
+<section
+    class="map-screen"
+    [class.has-selection]="selectedFeature()"
+    [class.sheet-expanded]="
+        sheetLevel() === 'expanded' &&
+        !mapService.markerMoving() &&
+        !mapService.markerMoveMoving()
+    "
+    [style.--map-controls-bottom]="mapControlsBottom()"
+    [attr.inert]="overlayOpen() ? '' : null"
+    [attr.aria-hidden]="overlayOpen() ? 'true' : null"
+>
+    <div id="map" #map data-testid="map" class="map-canvas"></div>
 
-<ion-content class="ion-padding home" #mycontent>
-    <div id="map" #map style="height: 100%; width: 100%">
-        <!-- Top left button to open menu -->
-        <ion-fab
-            style="left: 0px; top: 0px; margin: 6px"
-            [title]="translate.instant('MAIN.BUTTONS.MENU')"
-        >
-            <ion-badge
-                color="danger"
-                *ngIf="newVersion"
-                style="position: absolute; z-index: 1; left: 36px"
-                >!</ion-badge
-            >
-            <ion-fab-button tappable ion-fab fab-bottom (click)="openMenu()">
-                <ion-icon name="menu"></ion-icon>
-            </ion-fab-button>
-        </ion-fab>
+    <app-map-controls
+        [newVersion]="newVersion()"
+        [mapUnavailable]="mapService.mapInitializationError() !== null"
+        [attr.inert]="
+            sheetLevel() === 'expanded' &&
+            !mapService.markerMoving() &&
+            !mapService.markerMoveMoving()
+                ? ''
+                : null
+        "
+        [attr.aria-hidden]="
+            sheetLevel() === 'expanded' &&
+            !mapService.markerMoving() &&
+            !mapService.markerMoveMoving()
+                ? 'true'
+                : null
+        "
+        (menuRequested)="openMenu()"
+        (refreshRequested)="loadData()"
+        (addRequested)="startAddingObject()"
+    ></app-map-controls>
 
-        <!-- Top right button to upload changes on OSM -->
-        <ion-fab
-            style="right: 0; top: 0; margin: 6px; margin-right: 46px"
-            *ngIf="dataService.geojsonChanged && dataService.geojsonChanged.features.length > 0 && !mapService.markerMoving"
-            [title]="translate.instant('MAIN.BUTTONS.UPLOAD')"
-        >
-            <ion-fab-button (click)="navCtrl.navigateForward('/pushData')">
-                <ion-icon name="cloud-upload"></ion-icon>
-            </ion-fab-button>
-        </ion-fab>
+    @if (mapService.mapInitializationError(); as mapError) {
+    <section class="map-error-banner" role="alert">
+        <h2>{{ 'MAIN.MAP_INITIALIZATION.TITLE' | translate }}</h2>
+        <p>{{ mapError.messageKey | translate }}</p>
+        <button type="button" (click)="retryMapInitialization()">
+            {{ 'MAIN.MAP_INITIALIZATION.RETRY' | translate }}
+        </button>
+    </section>
+    } @if (displayedSelection(); as selection) {
+    <app-object-sheet
+        #objectSheet
+        [selection]="selection"
+        [level]="sheetLevel()"
+        [stackPosition]="stackNavigation()"
+        (stackStepRequested)="showStackedFeature($event)"
+        (stackListRequested)="openStackedFeatureChoice()"
+        (levelChange)="sheetLevel.set($event)"
+        (closeRequested)="closeSelection()"
+        (editRequested)="editSelectedFeature($event)"
+        (sessionCompleted)="handleSheetSession($event)"
+    ></app-object-sheet>
+    }
+</section>
 
-        <!-- Bottom left button to get data from OSM -->
-        <ion-fab
-            *ngIf="!(mapService.isProcessing | async)"
-            style="left: 0; bottom: 34px; margin: 6px"
-            [title]="translate.instant('MAIN.BUTTONS.LOAD_DATA')"
+@if (initService.loading()) {
+<section class="startup-state" role="status" aria-live="polite">
+    <p>{{ 'SHARED.LOADING' | translate }}</p>
+</section>
+} @else if (initService.fatalError(); as startupError) {
+<section class="startup-state startup-state--error" role="alert">
+    <h1>{{ 'MAIN.STARTUP.TITLE' | translate }}</h1>
+    <p>{{ startupError.messageKey | translate }}</p>
+    <div class="startup-state__actions">
+        <button
+            type="button"
+            class="secondary-button"
+            (click)="reloadApplication()"
         >
-            <ion-fab-button
-                tappable
-                (click)="loadData()"
-                arrow="true"
-                event="press"
-                [disabled]="configService.currentZoom < 14"
-            >
-                <ion-icon
-                    *ngIf="!(mapService.isProcessing | async)"
-                    name="refresh"
-                ></ion-icon>
-                <ion-spinner
-                    *ngIf="mapService.isProcessing | async"
-                ></ion-spinner>
-            </ion-fab-button>
-        </ion-fab>
-        <!-- Bottom left button to get data from OSM with state loading -->
-        <ion-fab
-            *ngIf="mapService.isProcessing | async"
-            style="left: 0; bottom: 34px; margin: 6px"
-            [title]="translate.instant('MAIN.BUTTONS.LOADING_DATA')"
+            {{ 'MAIN.STARTUP.RETRY' | translate }}
+        </button>
+        @if (startupError.canResetLocalData) {
+        <button
+            type="button"
+            class="danger-button"
+            (click)="resetStartupData()"
         >
-            <ion-fab-button disabled>
-                <ion-spinner></ion-spinner>
-            </ion-fab-button>
-        </ion-fab>
-
-        <!-- Bottom left button to toggle between base map and aerial imagery -->
-        <ion-fab style="left: 0; bottom: 100px; margin: 6px">
-            <ion-fab-button
-                tappable
-                ion-fab
-                fab-bottom
-                [color]="mapService.isDisplaySatelliteBaseMap ? 'light' : 'secondary'  "
-                (click)="mapService.displaySatelliteBaseMap(configService.getBasemap(), !mapService.isDisplaySatelliteBaseMap)"
-                [title]="translate.instant(mapService.isDisplaySatelliteBaseMap ? 'MAIN.BUTTONS.VIEW_STYLED_MAP' : 'MAIN.BUTTONS.VIEW_AREAL_MAP')"
-            >
-                <ion-icon name="image"></ion-icon>
-            </ion-fab-button>
-        </ion-fab>
-
-        <!-- Bottom right button to add a new marker -->
-        <ion-fab
-            right
-            bottom
-            style="right: 0; bottom: 100px; margin: 6px"
-            *ngIf="!mapService.markerMoving && !mapService.markerMoveMoving"
-            [title]="translate.instant('MAIN.BUTTONS.ADD_NEW')"
-        >
-            <ion-fab-button
-                tappable
-                ion-fab
-                fab-bottom
-                color="danger"
-                (click)="mapService.positionateMarker()"
-                [disabled]="mapService.loadingData"
-            >
-                <ion-icon name="add"></ion-icon>
-            </ion-fab-button>
-        </ion-fab>
-
-        <!-- Bottom right button to use GPS location -->
-        <ion-fab
-            right
-            *ngIf="!mapService.markerMoving && !mapService.markerMoveMoving"
-            style="right: 0; bottom: 34px; margin: 6px"
-            [title]="translate.instant('MAIN.BUTTONS.CENTER_GPS')"
-        >
-            <ion-fab-button
-                tappable
-                ion-fab
-                fab-bottom
-                (click)="mapService.centerOnMyPosition()"
-                [disabled]="!locationService.gpsIsReady"
-            >
-                <ion-icon name="locate"></ion-icon>
-            </ion-fab-button>
-        </ion-fab>
-
-        <!-- Bottom right button to accept creating new marker-->
-        <ion-fab
-            right
-            bottom
-            *ngIf="mapService.markerMoving"
-            style="right: 0; bottom: 34px; margin: 6px"
-            [title]="translate.instant('MAIN.BUTTONS.CONFIRM_ADD')"
-        >
-            <ion-fab-button
-                tappable
-                fab-bottom
-                color="secondary"
-                (click)="mapService.openModalOsm()"
-            >
-                <ion-icon name="checkmark"></ion-icon>
-            </ion-fab-button>
-        </ion-fab>
-
-        <!-- Bottom right button to cancel creating a new marker -->
-        <ion-fab
-            style="right: 60px; bottom: 34px; margin: 6px"
-            *ngIf="mapService.markerMoving"
-            [title]="translate.instant('SHARED.CANCEL')"
-        >
-            <ion-fab-button
-                tappable
-                fab-bottom
-                color="danger"
-                (click)="mapService.cancelNewMarker()"
-            >
-                <ion-icon name="close"></ion-icon>
-            </ion-fab-button>
-        </ion-fab>
-
-        <!-- Bottom right button to accept marker moving -->
-        <ion-fab
-            style="right: 60px; bottom: 34px; margin: 6px"
-            *ngIf="mapService.markerMoveMoving"
-            [title]="translate.instant('MAIN.BUTTONS.CONFIRM_MOVE')"
-        >
-            <ion-fab-button
-                fab-bottom
-                color="secondary"
-                (click)="mapService.openModalWithNewPosition()"
-            >
-                <ion-icon name="checkmark"></ion-icon>
-            </ion-fab-button>
-        </ion-fab>
-
-        <!-- Bottom right button to cancel marker moving -->
-        <ion-fab
-            style="right: 0; bottom: 34px; margin: 6px"
-            *ngIf="mapService.markerMoveMoving"
-            [title]="translate.instant('SHARED.CANCEL')"
-        >
-            <ion-fab-button
-                ion-fab
-                fab-bottom
-                color="danger"
-                (click)="mapService.cancelNewPosition()"
-            >
-                <ion-icon name="close"></ion-icon>
-            </ion-fab-button>
-        </ion-fab>
+            {{ 'MAIN.STARTUP.RESET_LOCAL_DATA' | translate }}
+        </button>
+        }
     </div>
-</ion-content>
+</section>
+}
 
 <menu-component
-    [menuIsOpen]="menuIsOpen"
-    [newVersion]="newVersion"
+    [menuIsOpen]="menuIsOpen()"
+    [newVersion]="newVersion()"
     (closeEvent)="closeMenu()"
+    [attr.inert]="overlayOpen() ? '' : null"
+    [attr.aria-hidden]="overlayOpen() ? 'true' : null"
+></menu-component>
+
+<div
+    class="route-overlay-host"
+    [class.is-open]="overlayOpen()"
+    [attr.data-overlay-size]="overlaySize()"
+    [attr.aria-hidden]="overlayOpen() ? null : 'true'"
 >
-</menu-component>
+    @if (overlayOpen()) {
+    <button
+        class="route-overlay-backdrop"
+        type="button"
+        [attr.aria-label]="'SHARED.CLOSE' | translate"
+        (click)="closeOverlay()"
+    ></button>
+    }
+    <section
+        class="route-overlay-panel"
+        role="dialog"
+        [attr.aria-modal]="overlayOpen() ? 'true' : null"
+        [attr.aria-label]="'MAIN.OVERLAY.LABEL' | translate"
+        cdkTrapFocus
+        [cdkTrapFocusAutoCapture]="overlayOpen()"
+    >
+        <router-outlet
+            (activate)="onOverlayActivate($event)"
+            (deactivate)="onOverlayDeactivate()"
+        ></router-outlet>
+    </section>
+</div>

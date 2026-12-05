@@ -1,22 +1,27 @@
 import { Pipe } from '@angular/core'
+import type { PresetOption } from '@osmgo/type'
 
 @Pipe({
     name: 'filterByCountryCode',
-    pure: false,
 })
 export class FilterByCountryCode {
-    transform(items, countryCode: string) {
+    transform(
+        items: PresetOption[] | null | undefined,
+        countryCode: string
+    ): PresetOption[] {
         if (!items) {
-            return items
+            return []
         }
 
-        return items.filter((item) => {
-            return (
-                !item.countryCodes ||
-                item.countryCodes
-                    .map((o) => o.toUpperCase())
+        return items.filter(
+            (item) =>
+                (!item.countryCodes ||
+                    item.countryCodes
+                        .map((code) => code.toUpperCase())
+                        .includes(countryCode)) &&
+                !item.excludeCountryCodes
+                    ?.map((code) => code.toUpperCase())
                     .includes(countryCode)
-            )
-        })
+        )
     }
 }

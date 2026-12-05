@@ -1,47 +1,162 @@
 #menu {
-    z-index: 100;
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    right: 0;
+    position: fixed;
+    z-index: 1000;
+    inset: 0;
 }
 
 .backdrop {
-    z-index: 101;
+    position: absolute;
+    z-index: 1;
+    inset: 0;
     height: 100%;
     width: 100%;
-    opacity: 0.32;
-    background-color: black;
+    padding: 0;
+    border: 0;
+    background: var(--osmgo-scrim);
 }
 
-.menuContent {
-    z-index: 102;
+.menu-content {
     position: absolute;
-    width: 304px;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    box-shadow: 0 -1px 9px rgba(0, 0, 0, 0.1);
-    background-color: white;
+    z-index: 2;
+    inset: 0 auto 0 0;
+    display: flex;
+    width: min(344px, calc(100vw - 40px));
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: 0 28px 28px 0;
+    background: var(--osmgo-surface);
+    box-shadow: 8px 0 30px var(--osmgo-shadow-strong);
 }
 
-ion-icon {
-    margin-right: 0.5em;
+.menu-header {
+    display: flex;
+    min-height: calc(64px + env(safe-area-inset-top));
+    align-items: center;
+    gap: 10px;
+    padding: env(safe-area-inset-top) 12px 0 10px;
+    color: var(--osmgo-on-header);
+    background: var(--osmgo-header-surface);
+
+    h1 {
+        display: inline;
+        margin: 0;
+        font-size: 24px;
+        font-weight: 720;
+        letter-spacing: -0.02em;
+    }
+
+    button {
+        color: inherit;
+    }
 }
 
-ion-item {
-    cursor: pointer;
+.version {
+    margin-inline-start: 8px;
+    color: var(--osmgo-on-header);
+    font-size: 12px;
+    font-weight: 650;
 }
 
-ion-title {
-    font-weight: 700;
+.account-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 16px 16px 4px;
+    padding: 14px;
+    border-radius: 16px;
+    background: var(--osmgo-surface-muted);
 }
 
-.numVersion {
-    font-size: 11px;
-    color: white;
-    font-weight: 200;
-    font-style: italic;
-    opacity: 0.8;
+.account-avatar {
+    display: grid;
+    width: 44px;
+    height: 44px;
+    flex: 0 0 auto;
+    place-items: center;
+    border-radius: 50%;
+    color: var(--osmgo-blue);
+    background: var(--osmgo-blue-container);
+}
+
+.account-copy {
+    display: grid;
+
+    strong {
+        font-size: 16px;
+        font-weight: 680;
+    }
+
+    span {
+        color: var(--osmgo-ink-muted);
+        font-size: 13px;
+    }
+}
+
+.menu-navigation {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 8px;
+    overscroll-behavior: contain;
+
+    .menu-item {
+        display: flex;
+        width: 100%;
+        min-height: 54px;
+        margin-bottom: 2px;
+        justify-content: flex-start;
+        gap: 14px;
+        border-radius: 14px;
+        color: var(--osmgo-ink-strong);
+        text-align: start;
+    }
+
+    mat-icon {
+        color: var(--osmgo-map-blue);
+    }
+}
+
+.menu-item__copy {
+    display: grid;
+    gap: 1px;
+
+    strong {
+        font-weight: 650;
+    }
+
+    small {
+        color: var(--osmgo-ink-muted);
+    }
+}
+
+.update-row {
+    background: var(--osmgo-amber-container);
+
+    mat-icon {
+        color: var(--osmgo-amber-ink);
+    }
+}
+
+.menu-footer {
+    display: grid;
+    gap: 4px;
+    padding: 8px 16px calc(12px + env(safe-area-inset-bottom));
+
+    mat-divider {
+        margin-bottom: 4px;
+    }
+
+    button {
+        justify-content: flex-start;
+    }
+}
+
+.delete-button {
+    --mat-button-text-label-text-color: var(--osmgo-error);
+    color: var(--osmgo-error);
+}
+
+@media (min-width: 768px) {
+    .menu-content {
+        width: 368px;
+    }
 }

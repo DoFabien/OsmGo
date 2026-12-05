@@ -1,67 +1,65 @@
-<ion-header color="primary">
-    <ion-toolbar color="primary">
-        <ion-buttons style="min-width: 32px" slot="primary">
-            <ion-button (click)="modalCtrl.dismiss(false)">
-                <ion-icon
-                    name="chevron-back-outline"
-                    slot="icon-only"
-                ></ion-icon>
-            </ion-button>
-        </ion-buttons>
-        <ion-title>
-            {{ 'MANAGE_TAGS.BOOKMARKED_TAGS' | translate }}
-        </ion-title>
-    </ion-toolbar>
-</ion-header>
+<main class="tag-dialog">
+    <app-screen-header
+        [title]="'MANAGE_TAGS.BOOKMARKED_TAGS' | translate"
+        (backRequested)="close()"
+    ></app-screen-header>
 
-<ion-content>
-    <div id="searchSelect">
-        <div id="searchDiv">
-            <ion-searchbar
-                autocomplete="off"
-                autocorrect="off"
-                autocapitalize="none"
-                inputmode="text"
-                [(ngModel)]="searchText"
-                [debounce]="300"
-            ></ion-searchbar>
-        </div>
-    </div>
-
-    <div class="listTag">
-        <ion-list style="overflow-y: auto">
-            <ion-item
-                *ngFor="
-                    let tag of tagsService.tags
-                        | filtersTagsByIds: this.tagsService.bookmarksIds
-                        | filterByTagsContent
-                            : [
-                                  configService.config.languageTags,
-                                  configService.config.countryTags
-                              ]
-                            : searchText
-                "
-                class="ion-no-padding"
+    <div class="tag-dialog__search">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-icon matPrefix fontSet="material-symbols-rounded"
+                >search</mat-icon
             >
-                <app-tag-list-element
-                    style="width: 100%"
-                    [tag]="tag"
-                    [countryTags]="configService.config.countryTags"
-                    [languageTags]="configService.config.languageTags"
-                    [jsonSprites]="tagsService.jsonSprites"
-                    [geometriesFilter]="['point']"
-                    [bookmarksIds]="tagsService.bookmarksIds"
-                    (removeBookmark)="tagsService.removeBookMark(tag)"
-                    (addBookmark)="tagsService.addBookMark(tag)"
-                >
-                </app-tag-list-element>
-            </ion-item>
-        </ion-list>
+            <input
+                #searchInput
+                matInput
+                type="search"
+                autocomplete="off"
+                [value]="searchText()"
+                [placeholder]="'SHARED.SEARCH' | translate"
+                (input)="onSearchInput(searchInput.value)"
+            />
+        </mat-form-field>
     </div>
-</ion-content>
 
-<ion-footer id="footer">
-    <ion-button ion-button color="primary" (click)="modalCtrl.dismiss(false)">
-        {{ 'SHARED.CLOSE' | translate }}
-    </ion-button>
-</ion-footer>
+    <div class="tag-dialog__list">
+        @for (
+            tag of tagsService.tags()
+                | filtersTagsByIds: tagsService.bookmarksIds()
+                | filterByTagsContent
+                    : [
+                          configService.config().languageTags,
+                          configService.config().countryTags,
+                      ]
+                    : searchText();
+            track tag.id
+        ) {
+            <app-tag-list-element
+                [tag]="tag"
+                [countryTags]="configService.config().countryTags"
+                [languageTags]="configService.config().languageTags"
+                [jsonSprites]="tagsService.jsonSprites()"
+                [geometriesFilter]="['point']"
+                [bookmarksIds]="tagsService.bookmarksIds()"
+                (removeBookmark)="tagsService.removeBookMark(tag)"
+                (addBookmark)="tagsService.addBookMark(tag)"
+            ></app-tag-list-element>
+        } @empty {
+            <div class="tag-dialog__empty">
+                <mat-icon
+                    class="favorite-icon"
+                    fontSet="material-symbols-rounded"
+                    >favorite</mat-icon
+                >
+                <p>
+                    {{ 'MANAGE_TAGS.BOOKMARKED_TAGS_DESCRIPTION' | translate }}
+                </p>
+            </div>
+        }
+    </div>
+
+    <footer class="tag-dialog__footer">
+        <button mat-flat-button type="button" (click)="close()">
+            {{ 'SHARED.CLOSE' | translate }}
+        </button>
+    </footer>
+</main>
