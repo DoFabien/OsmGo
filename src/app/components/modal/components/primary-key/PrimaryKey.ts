@@ -1,62 +1,38 @@
-import { Component, Input, Output, EventEmitter } from '@angular/core'
-import { OsmGoFeature, PrimaryTag } from '@osmgo/type'
+import { Component, input, output } from '@angular/core'
+import { MatButtonModule } from '@angular/material/button'
+import { MatIconModule } from '@angular/material/icon'
+import { IconComponent } from '@components/icon/icon.component'
+import { TranslateModule } from '@ngx-translate/core'
+import type { JsonSprites, TagConfig } from '@osmgo/type'
+import { DisplayTagsPipe } from '@pipes/display-tags.pipe'
 
 @Component({
     selector: 'primary-key',
     styleUrls: ['PrimaryKey.scss'],
     templateUrl: 'PrimaryKey.html',
+    imports: [
+        DisplayTagsPipe,
+        IconComponent,
+        MatButtonModule,
+        MatIconModule,
+        TranslateModule,
+    ],
 })
 export class PrimaryKey {
-    @Output() openPrimaryTagModal = new EventEmitter()
-    @Output() toggleBookmark = new EventEmitter()
+    readonly openPrimaryTagModal = output<void>()
+    readonly toggleBookmark = output<void>()
 
-    @Input() tagConfig
-    @Input() language
-    @Input() jsonSprites
-    @Input() isBookmarked
+    readonly tagConfig = input.required<TagConfig>()
+    readonly language = input('en')
+    readonly jsonSprites = input.required<JsonSprites>()
+    readonly isBookmarked = input(false)
 
-    @Input() displayCode
-    @Input() isEditMode
-
-    ngOnInit(): void {}
-    emitOpenModal() {
+    readonly displayCode = input(false)
+    readonly isEditMode = input(false)
+    emitOpenModal(): void {
         this.openPrimaryTagModal.emit()
     }
-    emitToggleBookmark() {
+    emitToggleBookmark(): void {
         this.toggleBookmark.emit()
     }
 }
-
-/*
-@Component({
-  selector: 'read-primary-key',
-  styleUrls: ['../style.scss'],
-  templateUrl: 'PrimaryKey.component.html',
-})
-export class ReadPrimaryKey {
-  @Input() displayCode
-  @Input() tagsConfig
-  @Input() tagConfig
-  @Input() language
-  @Input() feature
-  @Input() jsonSprites
-  @Input() primaryKeys
-
-  primaryKey
-
-  ngOnInit(): void {
-      this.primaryKey = this.findPkey(this.feature)
-
-      // console.log(this.currentSpriteConfig);
-  }
-
-  findPkey(feature) {
-      const pkeys = this.primaryKeys
-      for (let k in feature.properties.tags) {
-          if (pkeys.includes(k)) {
-              return { key: k, value: feature.properties.tags[k] }
-          }
-      }
-  }
-}
-*/

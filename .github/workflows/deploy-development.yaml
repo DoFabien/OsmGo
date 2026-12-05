@@ -1,0 +1,79 @@
+name: Deploy development to Cloudflare Pages
+
+on:
+    push:
+        branches:
+            - develop
+
+concurrency:
+    group: development-deployment
+    cancel-in-progress: true
+
+jobs:
+    deploy:
+        name: Deploy dev.osmgo.com
+        runs-on: ubuntu-latest
+        environment:
+            name: development
+            url: https://dev.osmgo.com
+        permissions:
+            contents: read
+            deployments: write
+        steps:
+            - name: Check out the repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+            - name: Set up Node.js
+              uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+              with:
+                  node-version-file: .nvmrc
+                  cache: npm
+
+            - name: Install dependencies
+              run: npm ci
+
+            - name: Validate source and behavior
+              uses: ./.github/actions/validate-web
+
+            - name: Validate the PWA cache manifest
+              run: npm run pwa:validate:built
+
+            - name: Add build information
+              run: node scripts/write-web-build-info.mjs www
+
+            - name: Check the build output
+              run: test -f www/index.html && test -f www/build-info.json
+
+            - name: Deploy to Cloudflare Pages
+              id: deploy
+              uses: cloudflare/wrangler-action@ebbaa1584979971c8614a24965b4405ff95890e0 # v4.0.0
+              with:
+                  apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+                  accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+                  gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+                  wranglerVersion: 4.118.0
+                  command: pages deploy www --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT }} --branch=develop
+
+            - name: Verify the deployed build
+              shell: bash
+              env:
+                  DEPLOYMENT_URL: ${{ steps.deploy.outputs.deployment-url }}
+                  DEVELOPMENT_URL: https://dev.osmgo.com
+                  EXPECTED_COMMIT: ${{ github.sha }}
+              run: |
+                  set -euo pipefail
+                  expected_version="$(node -p 'require("./package.json").version')"
+                  expected="$(printf '{"version":"%s","commit":"%s"}' "${expected_version}" "${EXPECTED_COMMIT}")"
+
+                  verify_deployment() {
+                      local url="$1"
+                      local actual
+                      actual="$(curl --fail --silent --show-error --retry 5 --retry-all-errors "${url%/}/build-info.json?commit=${EXPECTED_COMMIT}")"
+                      if [[ "${actual}" != "${expected}" ]]; then
+                          echo "Deployment ${url} does not match the expected build." >&2
+                          exit 1
+                      fi
+                  }
+
+                  verify_deployment "${DEPLOYMENT_URL}"
+                  verify_deployment "${DEVELOPMENT_URL}"

@@ -20,17 +20,13 @@
     height: 100%;
 }
 
-ion-card {
-    padding-bottom: 1em;
-}
-
 .primaryKeyLabel {
     font-size: 1.2em;
     font-weight: bolder;
 }
 
 .undefindedListValue {
-    color: rgba(0, 0, 0, 0.5);
+    color: var(--osmgo-ink-muted);
 }
 
 .displayLabelListValue {

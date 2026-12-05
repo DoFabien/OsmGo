@@ -1,47 +1,57 @@
-<ion-card>
-    <div class="primary-key">
-        <div
-            class="icon"
-            [style.background-color]="tagConfig && tagConfig.markerColor ? tagConfig.markerColor : 'black'"
-            (click)="emitOpenModal()"
+@if (tagConfig(); as config) {
+<article class="primary-key" [class.is-editable]="isEditMode()">
+    <button class="primary-key__main" type="button" (click)="emitOpenModal()">
+        <span
+            class="primary-key__icon"
+            [style.background-color]="config.markerColor || 'var(--osmgo-marker-fallback)'"
+            aria-hidden="true"
         >
             <app-icon
-                [icon]="tagConfig && tagConfig.icon ? tagConfig.icon : null"
-                [jsonSprites]="jsonSprites"
+                [icon]="config.icon || null"
+                [jsonSprites]="jsonSprites()"
             ></app-icon>
-        </div>
-        <ion-card-content (click)="emitOpenModal()">
-            <ng-container *ngIf="displayCode; then code; else data">
-            </ng-container>
+        </span>
+        <span class="primary-key__copy">
+            @if (displayCode()) {
+            <span class="code"
+                ><mat-icon fontSet="material-symbols-rounded">code</mat-icon>{{
+                config.tags | displayTags }}</span
+            >
+            } @else {
+            <strong
+                >{{ config.lbl?.[language()] || config.lbl?.['en'] }}</strong
+            >
+            @if (config.description?.[language()] || config.description?.['en'])
+            {
+            <span
+                >{{ config.description?.[language()] ||
+                config.description?.['en'] }}</span
+            >
+            } }
+        </span>
+        @if (isEditMode()) {
+        <mat-icon
+            class="change-icon"
+            fontSet="material-symbols-rounded"
+            aria-hidden="true"
+            >swap_horiz</mat-icon
+        >
+        }
+    </button>
 
-            <ng-template #data>
-                <h3 *ngIf="tagConfig?.lbl">
-                    {{ tagConfig.lbl[language] ? tagConfig.lbl[language] :
-                    tagConfig.lbl['en'] }}
-                </h3>
-                <p
-                    class="description"
-                    *ngIf="tagConfig && tagConfig.description"
-                >
-                    {{ tagConfig.description[language] !== undefined ?
-                    tagConfig.description[language] :
-                    tagConfig.description['en'] }}
-                </p>
-            </ng-template>
-
-            <ng-template #code>
-                <p class="code" *ngIf="tagConfig">
-                    <ion-icon name="code"></ion-icon>
-                    {{ tagConfig.tags | displayTags }}
-                </p>
-            </ng-template>
-        </ion-card-content>
-        <div class="actions" *ngIf="isEditMode">
-            <ion-icon
-                [style.color]="isBookmarked ? '#f71000' : '#d8d8d8'"
-                name="heart"
-                (click)="emitToggleBookmark()"
-            ></ion-icon>
-        </div>
-    </div>
-</ion-card>
+    @if (isEditMode()) {
+    <button
+        mat-icon-button
+        class="favorite-action"
+        type="button"
+        [class.is-bookmarked]="isBookmarked()"
+        [attr.aria-label]="(isBookmarked() ? 'A11Y.REMOVE_BOOKMARK' : 'A11Y.ADD_BOOKMARK') | translate"
+        (click)="emitToggleBookmark()"
+    >
+        <mat-icon class="favorite-icon" fontSet="material-symbols-rounded"
+            >favorite</mat-icon
+        >
+    </button>
+    }
+</article>
+}

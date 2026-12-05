@@ -1,21 +1,45 @@
-import { Component, OnInit } from '@angular/core'
+import { Component, inject, signal } from '@angular/core'
+import { MatButtonModule } from '@angular/material/button'
+import { MatDialogRef } from '@angular/material/dialog'
+import { MatFormFieldModule } from '@angular/material/form-field'
+import { MatIconModule } from '@angular/material/icon'
+import { MatInputModule } from '@angular/material/input'
+import { ScreenHeaderComponent } from '@components/shared/screen-header/screen-header'
+import { TagListElementComponent } from '@components/tag-list-element/tag-list-element.component'
+import { TranslateModule } from '@ngx-translate/core'
+import { FilterByTagsContentPipe } from '@pipes/filterByTagsContent.pipe'
+import { FiltersTagsByIdsPipe } from '@pipes/filters-tags-by-ids.pipe'
 import { ConfigService } from '@services/config.service'
 import { TagsService } from '@services/tags.service'
-import { ModalController } from '@ionic/angular'
 
 @Component({
     selector: 'app-bookmarked-tags',
     templateUrl: './bookmarked-tags.component.html',
     styleUrls: ['./bookmarked-tags.component.scss', '../sharedStyle.scss'],
+    imports: [
+        FilterByTagsContentPipe,
+        FiltersTagsByIdsPipe,
+        MatButtonModule,
+        MatFormFieldModule,
+        MatIconModule,
+        MatInputModule,
+        ScreenHeaderComponent,
+        TagListElementComponent,
+        TranslateModule,
+    ],
 })
-export class BookmarkedTagsComponent implements OnInit {
-    searchText = ''
+export class BookmarkedTagsComponent {
+    readonly configService = inject(ConfigService)
+    readonly tagsService = inject(TagsService)
+    private readonly dialogRef = inject(MatDialogRef<BookmarkedTagsComponent>)
 
-    constructor(
-        public configService: ConfigService,
-        public tagsService: TagsService,
-        public modalCtrl: ModalController
-    ) {}
+    readonly searchText = signal('')
 
-    ngOnInit() {}
+    onSearchInput(value: string): void {
+        this.searchText.set(value)
+    }
+
+    close(): void {
+        this.dialogRef.close(false)
+    }
 }

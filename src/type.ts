@@ -1,11 +1,11 @@
-import { Point } from '@turf/turf'
-import {
+import type {
     Feature,
     FeatureCollection,
     Geometry,
     LineString,
     MultiLineString,
     MultiPoint,
+    Point,
 } from 'geojson'
 import { Marker } from 'maplibre-gl'
 import { MultiPolygon, Polygon } from 'martinez-polygon-clipping'
@@ -29,12 +29,22 @@ export type OsmGoFeature<G extends Geometry = Geometry> = Feature<
     FeatureProperties
 > & {
     id: string | undefined
+    members?: OsmRelationMember[]
+    ndRefs?: Array<string | number>
+}
+
+export interface OsmRelationMember {
+    type: 'node' | 'way' | 'relation'
+    ref: string | number
+    role: string
 }
 
 /**
  * Osm Go! specific geojson feature properties.
  */
 export interface FeatureProperties {
+    /** Display name derived from the OSM name or reference tag. */
+    _name?: string
     /** Color of the marker as a hexadecimal string */
     hexColor: string
     /** Config marker icon or empty string. */
@@ -48,18 +58,25 @@ export interface FeatureProperties {
      */
     meta: MetaData
     primaryTag: PrimaryTag
-    tags: any
+    tags: Record<string, string | number>
     type: string
     way_geometry?: Geometry
-    /** If true, the node is used by a way, otherwise false. */
-    usedByWays?: boolean
+    /** Way IDs that use the node, or a legacy boolean cache value. */
+    usedByWays?: boolean | string[]
     /**
      * Contains the original data of a feature in case it has been modified.
      * Needed to revert changes in case the user decides to undo her changes.
      */
-    originalData: OsmGoFeature | null
+    originalData?: OsmGoFeature | null
     /** Type of change by the user */
     changeType?: OsmGoChangeType
+    configId?: string
+    deprecated?: boolean
+    fixme?: boolean
+    mesure?: number
+    relations?: unknown[]
+    time?: number
+    unknowTags?: boolean
 }
 
 /**
@@ -85,40 +102,62 @@ export interface Tag {
     key: string
     value: string | number
     isDefaultValue?: boolean
-    preset?: any
+    preset?: Preset
     isJustAdded?: boolean
 }
 
 export interface PresetOption {
-    lbl: any
+    lbl?: Record<string, string>
     v: string
+    tags?: Record<string, string>
+    countryCodes?: string[]
+    excludeCountryCodes?: string[]
+    terms?: Record<string, string | string[]>
 }
 
 export interface Preset {
-    key: string
-    lbl: any
+    key?: string
+    keys?: string[]
+    lbl: Record<string, string>
     options?: PresetOption[]
     type: string
+    iDtype?: string
+    minValue?: number
     placeholder?: string
     snake_case?: boolean
+    caseSensitive?: boolean
+    customValues?: boolean
     _id: string
     optionsFromJson?: string
+    /** Geometries the field is offered on; every one when absent. */
+    geometry?: string[]
 }
 
 export interface TagConfig {
-    key: string
+    key?: string
     icon: string
     markerColor: string
     presets: string[]
-    lbl?: any
-    terms?: Record<string, string>
-    description?: any
+    lbl?: Record<string, string>
+    terms?: Record<string, string | string[]>
+    description?: Record<string, string>
     geometry: string[]
     iDRef?: string
-    tags: any
+    tags: Record<string, string | number>
+    /** iD match score: how strongly the tags identify this category. */
+    matchScore?: number
+    /** Countries where the category applies; everywhere when missing. */
+    countryCodes?: string[]
+    /** Tags written in addition to `tags` when the category is chosen. */
+    addTags?: Record<string, string | number>
+    /** Tags that replace the object's tags when the category is chosen. */
+    replace?: Record<string, string | number>
     moreFields?: string[]
     id: string
     isUserTag?: boolean
+    deprecated?: boolean
+    searchable?: boolean
+    excludeCountryCodes?: string[]
 }
 
 export interface TapTagsJson {
@@ -142,9 +181,9 @@ export type FeatureIdSource = 'data' | 'data_changed'
 
 export type MapMode = 'Read' | 'Create' | 'Update' | 'Delete' // FIXME: @dotcs Is this valid?
 
-export class OsmGoMarker<T = any> extends Marker {
-    id: string
-    data: T
+export class OsmGoMarker<T = OsmGoFeature> extends Marker {
+    declare id: string
+    declare data: T
 }
 
 export type JsonSprites = Record<string, Sprite>
@@ -164,16 +203,22 @@ export interface TagsJson {
 }
 
 export interface CompassHeading {
-    magneticHeading: number
-    trueHeading: number
-    headingAccuracy: null
-    timestamp: number
+    magneticHeading: number | null
+    trueHeading: number | null
+    headingAccuracy: number | null
+    timestamp: number | null
 }
 
 export interface EventShowModal {
     type: MapMode
     geojson: OsmGoFeature
     newPosition?: boolean
+    /**
+     * The tags the object had before the draft carried by `geojson`, when the
+     * editor is reopened on tags that are already edited (after a move, or on
+     * the replacement of deprecated tags).
+     */
+    baselineTags?: Record<string, string | number>
     origineData: FeatureIdSource
     openPrimaryTagModalOnStart?: boolean
 }

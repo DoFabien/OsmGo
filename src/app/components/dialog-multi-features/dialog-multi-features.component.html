@@ -1,93 +1,85 @@
-<div style="height: 100%">
-    <ion-header>
-        <ion-toolbar>
-            <ion-title>
-                {{ 'MAIN.WHAT_ITEM' | translate }}
-            </ion-title>
-        </ion-toolbar>
-    </ion-header>
-    <div class="content">
-        <table>
-            <table>
-                <thead>
-                    <tr>
-                        <th style="width: 20px"></th>
-                        <th style="width: 20px"></th>
-                        <!-- <th> Type </th> -->
-                        <th>{{ 'SHARED.NAME' | translate }}</th>
-                        <th>{{ 'SHARED.ID' | translate }}</th>
-                    </tr>
-                </thead>
-                <tbody *ngFor="let feature of features">
-                    <tr (click)="selectFeature(feature)">
-                        <td
-                            style="width: 20px"
-                            [style.background-color]="
-                                feature.properties.hexColor
-                            "
-                        >
-                            <app-icon
-                                [icon]="feature.properties.icon"
-                                [jsonSprites]="jsonSprites"
-                            >
-                            </app-icon>
-                        </td>
+<section class="feature-choice">
+    <header class="feature-choice__header">
+        <div class="feature-choice__icon" aria-hidden="true">
+            <mat-icon fontSet="material-symbols-rounded">touch_app</mat-icon>
+        </div>
+        <div>
+            <h2 mat-dialog-title>{{ 'MAIN.WHAT_ITEM' | translate }}</h2>
+            <p>{{ 'MAIN.SELECT_ITEM_AT_LOCATION' | translate }}</p>
+        </div>
+    </header>
 
-                        <td>
-                            <ion-icon
-                                *ngIf="
-                                    feature.properties.changeType == 'Create'
-                                "
-                                name="add"
-                                class="iconType"
-                            ></ion-icon>
-                            <ion-icon
-                                *ngIf="
-                                    feature.properties.changeType == 'Update'
-                                "
-                                name="create"
-                                class="iconType"
-                            ></ion-icon>
-                            <ion-icon
-                                *ngIf="
-                                    feature.properties.changeType == 'Delete'
-                                "
-                                name="trash"
-                                class="iconType"
-                            ></ion-icon>
-                        </td>
-                        <!-- TODO: geometryType -->
-                        <!-- <td>  
-                        <ion-icon *ngIf="!feature.properties.way_geometry" src="assets/idIcons/icon-vertex.svg"></ion-icon>
-                        <ion-icon *ngIf="feature.properties.way_geometry && feature.properties.way_geometry.type == 'Polyline'" class="iconGeometryType" src="assets/idIcons/icon-area.svg"></ion-icon>
-                        <ion-icon  *ngIf="feature.properties.way_geometry.type == 'Polygon'" src="assets/idIcons/icon-line.svg"></ion-icon>
-                    </td> -->
+    <mat-dialog-content>
+        <div class="feature-list" role="list">
+            @for (
+                feature of features();
+                track feature.properties.type + '/' + feature.properties.id
+            ) {
+                <button
+                    class="feature-row"
+                    type="button"
+                    role="listitem"
+                    (click)="selectFeature(feature)"
+                >
+                    <span
+                        class="feature-symbol"
+                        [style.background-color]="feature.properties.hexColor"
+                    >
+                        <app-icon
+                            [icon]="feature.properties.icon"
+                            [jsonSprites]="jsonSprites()"
+                        ></app-icon>
+                    </span>
 
-                        <!-- TODO: translation -->
-                        <td>
-                            <span *ngIf="feature.properties._name">
+                    <span class="feature-copy">
+                        <strong>
+                            @if (feature.properties._name) {
                                 {{ feature.properties._name }}
-                            </span>
-                            <span
-                                *ngIf="!feature.properties._name"
-                                class="noname"
+                            } @else {
+                                <span class="noname">{{
+                                    'MODAL_SELECTED_ITEM.NO_NAME' | translate
+                                }}</span>
+                            }
+                        </strong>
+                        @if (feature.properties.changeType !== 'Create') {
+                            <span class="feature-id">{{
+                                feature.properties.id
+                            }}</span>
+                        }
+                    </span>
+
+                    @if (feature.properties.changeType; as changeType) {
+                        <span
+                            class="change-state"
+                            [attr.data-change-type]="changeType"
+                        >
+                            <mat-icon
+                                fontSet="material-symbols-rounded"
+                                aria-hidden="true"
                             >
-                                {{ 'SHARED.UNDEFINED' | translate }}
-                            </span>
-                        </td>
-                        <td>
-                            <span
-                                *ngIf="
-                                    feature.properties.changeType !== 'Create'
-                                "
-                                class="spanId"
-                            >
-                                {{ feature.properties.id }}
-                            </span>
-                        </td>
-                    </tr>
-                </tbody>
-            </table>
-        </table>
-    </div>
-</div>
+                                @switch (changeType) {
+                                    @case ('Create') {
+                                        add
+                                    }
+                                    @case ('Update') {
+                                        edit
+                                    }
+                                    @case ('Delete') {
+                                        delete
+                                    }
+                                }
+                            </mat-icon>
+                        </span>
+                    }
+
+                    <mat-icon
+                        class="row-arrow"
+                        fontSet="material-symbols-rounded"
+                        aria-hidden="true"
+                        >chevron_right</mat-icon
+                    >
+                </button>
+            }
+        </div>
+    </mat-dialog-content>
+</section>

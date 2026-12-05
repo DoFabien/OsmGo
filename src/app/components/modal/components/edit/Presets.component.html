@@ -1,180 +1,185 @@
-<app-select
-    *ngIf="preset?.type === 'select'"
-    [tag]="tag"
-    [preset]="preset"
-    [language]="language"
-    [displayCode]="displayCode"
-    (addTags)="addTags.emit($event)"
->
-</app-select>
+@if (isEditable) {
+    @if (isMultiValuePreset) {
+        <app-multi-select
+            [preset]="preset()"
+            [tags]="tags()"
+            [language]="language()"
+            [displayCode]="displayCode()"
+            (tagsPatch)="tagsPatch.emit($event)"
+        ></app-multi-select>
+    } @else if (preset().type === 'semiCombo') {
+        <app-semi-combo
+            [tag]="tag()"
+            [preset]="preset()"
+            [language]="language()"
+            [displayCode]="displayCode()"
+            (tagChange)="tagChange.emit($event)"
+        ></app-semi-combo>
+    } @else if (preset().type === 'select' || isMultiKeyPreset) {
+        <app-select
+            [tag]="tag()"
+            [preset]="preset()"
+            [language]="language()"
+            [displayCode]="displayCode()"
+            (addTags)="addTags.emit($event)"
+            (tagChange)="tagChange.emit($event)"
+        ></app-select>
+    } @else if (preset().type === 'list') {
+        <article class="edit-field">
+            <header>
+                <strong>
+                    @if (displayCode()) {
+                        <mat-icon fontSet="material-symbols-rounded"
+                            >code</mat-icon
+                        >{{ preset().key }}
+                    } @else {
+                        {{ fieldLabel }}
+                    }
+                </strong>
+            </header>
 
-<ion-card *ngIf="preset?.type === 'list'">
-    <ion-card-header (click)="emitOpenModal(tag)">
-        <b *ngIf="!displayCode"
-            >{{ preset?.lbl[language] || preset?.lbl['en'] }}
-            <ion-icon name="settings"></ion-icon>
-        </b>
-
-        <b *ngIf="displayCode">
-            <ion-icon name="code"></ion-icon> {{ preset?.key }}</b
-        >
-    </ion-card-header>
-
-    <ion-card-content>
-        <div class="wrapperEdit2cols">
-            <div class="contentEdit2cols">
-                <ion-item
-                    *ngIf="
-                        !displayCode &&
-                            ((tag | displayPresetLabel: preset) ||
-                                tag.value == '');
-                        else noPreset;
-                        let pr
-                    "
-                    (click)="emitOpenModal(tag)"
-                >
-                    <p *ngIf="tag.value != ''" class="displayLabelListValue">
-                        {{ pr?.lbl[language] || pr?.lbl['en'] }}
-                    </p>
-                    <p class="undefindedListValue" *ngIf="tag.value == ''">
-                        {{ 'MODAL_SELECTED_ITEM.UNDEFINED_VALUE' | translate }}
-                    </p>
-                </ion-item>
-
-                <ng-template #noPreset>
-                    <ion-label color="primary">
-                        <ion-icon name="code"></ion-icon>
-                    </ion-label>
-                    <ion-input
-                        type="text"
-                        [(ngModel)]="tag.value"
-                        [placeholder]="tag.key"
-                    ></ion-input>
-                </ng-template>
-            </div>
-            <div class="buttonEdit2cols">
-                <ion-icon
-                    (click)="tag.value = ''"
-                    name="close"
-                    style="width: 2em; height: 2em"
-                ></ion-icon>
-            </div>
-        </div>
-    </ion-card-content>
-</ion-card>
-
-<ion-card *ngIf="preset?.type === 'number'">
-    <ion-card-header>
-        <b *ngIf="!displayCode">{{
-            preset?.lbl[language] || preset?.lbl['en']
-        }}</b>
-        <b *ngIf="displayCode">
-            <ion-icon name="code"></ion-icon> {{ preset?.key }}</b
-        >
-    </ion-card-header>
-
-    <ion-card-content>
-        <div class="wrapperEdit2cols">
-            <div class="contentEdit2cols">
-                <ion-item style="padding-left: 0px">
-                    <ion-input
-                        type="number"
-                        [(ngModel)]="tag.value"
-                        [placeholder]="tag.key"
-                    ></ion-input>
-                </ion-item>
-            </div>
-
-            <div class="buttonEdit2cols">
-                <ion-icon
-                    (click)="tag.value = ''"
-                    name="close"
-                    style="width: 2em; height: 2em"
-                ></ion-icon>
-            </div>
-        </div>
-    </ion-card-content>
-</ion-card>
-
-<!-- Type : TEL / URL / EMAIL -->
-<ion-card *ngIf="['tel', 'email', 'url'].includes(preset?.type)">
-    <ion-card-header>
-        <b *ngIf="!displayCode">{{
-            preset?.lbl[language] || preset?.lbl['en']
-        }}</b>
-        <b *ngIf="displayCode">
-            <ion-icon name="code"></ion-icon> {{ preset?.key }}</b
-        >
-        <a
-            *ngIf="preset?.type == 'url' && tag.value"
-            href="{{ tag.value }}"
-            target="_blank"
-            ><ion-icon name="link"></ion-icon
-        ></a>
-    </ion-card-header>
-
-    <ion-card-content>
-        <div class="wrapperEdit2cols">
-            <div class="contentEdit2cols">
-                <ion-item style="padding-left: 0px">
-                    <ion-input
-                        [type]="preset.type"
-                        [(ngModel)]="tag.value"
-                        [placeholder]="tag.key"
-                    ></ion-input>
-                </ion-item>
-            </div>
-
-            <div class="buttonEdit2cols">
-                <ion-icon
-                    (click)="tag.value = ''"
-                    name="close"
-                    style="width: 2em; height: 2em"
-                ></ion-icon>
-            </div>
-        </div>
-    </ion-card-content>
-</ion-card>
-
-<ion-card *ngIf="preset?.type === 'text'">
-    <ion-card-header>
-        <b *ngIf="!displayCode">{{
-            preset?.lbl[language] || preset?.lbl['en']
-        }}</b>
-        <b *ngIf="displayCode">
-            <ion-icon name="code"></ion-icon> {{ preset?.key }}</b
-        >
-    </ion-card-header>
-
-    <ion-card-content>
-        <div class="wrapperEdit2cols">
-            <app-opening-hours
-                *ngIf="preset?.key === 'opening_hours'; else normalText"
-                [openingHours]="tag.value"
-                [displayCode]="displayCode"
-                [editMode]="true"
-                (valueChangeEvent)="tag.value = $event"
-            >
-            </app-opening-hours>
-
-            <ng-template #normalText>
-                <div class="contentEdit2cols">
-                    <ion-item style="padding-left: 0px">
-                        <ion-input
+            <div class="field-control">
+                @if (!displayCode()) {
+                    <button
+                        class="list-value"
+                        type="button"
+                        (click)="emitOpenModal(tag())"
+                    >
+                        @if (tag().value === '') {
+                            <span class="undefined-value">{{
+                                'MODAL_SELECTED_ITEM.UNDEFINED_VALUE'
+                                    | translate
+                            }}</span>
+                        } @else if (
+                            tag() | displayPresetLabel: preset();
+                            as option
+                        ) {
+                            <span>{{
+                                option.lbl?.[language()] ||
+                                    option.lbl?.['en'] ||
+                                    option.v
+                            }}</span>
+                        } @else {
+                            <span>{{ tag().value }}</span>
+                        }
+                        <mat-icon fontSet="material-symbols-rounded"
+                            >expand_more</mat-icon
+                        >
+                    </button>
+                } @else {
+                    <mat-form-field
+                        appearance="outline"
+                        subscriptSizing="dynamic"
+                    >
+                        <input
+                            matInput
                             type="text"
-                            [(ngModel)]="tag.value"
-                            [placeholder]="tag.key"
-                        ></ion-input>
-                    </ion-item>
+                            maxlength="255"
+                            [attr.aria-label]="preset().key"
+                            [(ngModel)]="tag().value"
+                        />
+                    </mat-form-field>
+                }
+                <button
+                    mat-icon-button
+                    type="button"
+                    [attr.aria-label]="
+                        'SHARED.CLEAR_FIELD'
+                            | translate: { field: fieldLabel || preset().key }
+                    "
+                    (click)="tag().value = ''"
+                >
+                    <mat-icon fontSet="material-symbols-rounded"
+                        >close</mat-icon
+                    >
+                </button>
+            </div>
+            @if (displayCode() && valueLimitReached) {
+                <p class="field-hint" role="status">
+                    {{
+                        'MODAL_SELECTED_ITEM.VALUE_LIMIT'
+                            | translate: { max: maxLength }
+                    }}
+                </p>
+            }
+        </article>
+    } @else if (
+        ['number', 'text', 'tel', 'url', 'email'].includes(preset().type || '')
+    ) {
+        <article class="edit-field">
+            <header>
+                <strong>
+                    @if (displayCode()) {
+                        <mat-icon fontSet="material-symbols-rounded"
+                            >code</mat-icon
+                        >{{ preset().key }}
+                    } @else {
+                        {{ fieldLabel }}
+                    }
+                </strong>
+                @if (preset().type === 'url' && canOpenLink) {
+                    <a
+                        [href]="tag().value"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        [attr.aria-label]="'A11Y.OPEN_LINK' | translate"
+                    >
+                        <mat-icon fontSet="material-symbols-rounded"
+                            >open_in_new</mat-icon
+                        >
+                    </a>
+                }
+            </header>
+
+            @if (preset().key === 'opening_hours') {
+                <app-opening-hours
+                    [openingHours]="openingHoursValue"
+                    [displayCode]="displayCode()"
+                    [editMode]="true"
+                    (valueChangeEvent)="tag().value = $event"
+                ></app-opening-hours>
+            } @else {
+                <div class="field-control">
+                    <mat-form-field
+                        appearance="outline"
+                        subscriptSizing="dynamic"
+                    >
+                        <input
+                            matInput
+                            [type]="inputType"
+                            [attr.inputmode]="inputMode"
+                            [attr.maxlength]="maxLength"
+                            [attr.aria-label]="
+                                displayCode() ? preset().key : fieldLabel
+                            "
+                            [ngModel]="tag().value"
+                            (ngModelChange)="editValue($event)"
+                        />
+                    </mat-form-field>
+                    <button
+                        mat-icon-button
+                        type="button"
+                        [attr.aria-label]="
+                            'SHARED.CLEAR_FIELD'
+                                | translate
+                                    : { field: fieldLabel || preset().key }
+                        "
+                        (click)="tag().value = ''"
+                    >
+                        <mat-icon fontSet="material-symbols-rounded"
+                            >close</mat-icon
+                        >
+                    </button>
                 </div>
-                <div class="buttonEdit2cols">
-                    <ion-icon
-                        (click)="tag.value = ''"
-                        name="close"
-                        style="width: 2em; height: 2em"
-                    ></ion-icon>
-                </div>
-            </ng-template>
-        </div>
-    </ion-card-content>
-</ion-card>
+                @if (valueLimitReached) {
+                    <p class="field-hint" role="status">
+                        {{
+                            'MODAL_SELECTED_ITEM.VALUE_LIMIT'
+                                | translate: { max: maxLength }
+                        }}
+                    </p>
+                }
+            }
+        </article>
+    }
+}

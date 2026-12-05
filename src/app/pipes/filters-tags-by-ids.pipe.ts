@@ -1,5 +1,5 @@
-import { Pipe, PipeTransform } from '@angular/core'
-import { TagConfig } from '@osmgo/type'
+import { Pipe, type PipeTransform } from '@angular/core'
+import type { TagConfig } from '@osmgo/type'
 
 @Pipe({
     name: 'filtersTagsByIds',
@@ -10,11 +10,11 @@ export class FiltersTagsByIdsPipe implements PipeTransform {
             return tags
         }
 
-        let orderedTags
+        let orderedTags: TagConfig[]
         if (!reverse) {
             orderedTags = new Array<TagConfig>(ids.length)
         } else {
-            orderedTags = new Array<TagConfig>()
+            orderedTags = [] as TagConfig[]
         }
 
         for (let i = 0; i < tags.length; i++) {

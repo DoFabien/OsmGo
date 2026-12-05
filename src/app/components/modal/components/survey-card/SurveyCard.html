@@ -1,20 +1,33 @@
-<ion-card>
-    <ion-card-content>
+<section class="survey-card">
+    <div class="survey-card__question">
+        <mat-icon fontSet="material-symbols-rounded">fact_check</mat-icon>
         <p>{{ 'MODAL_SELECTED_ITEM.SURVEY_QUESTION' | translate }}</p>
-    </ion-card-content>
-    <div class="actions">
-        <ion-button fill="clear" color="success" (click)="handleYes()">
-            <ion-icon name="checkmark" slot="start"></ion-icon>
-            {{ 'SHARED.YES' | translate }}
-        </ion-button>
-        <ion-button
-            fill="clear"
-            color="danger"
-            (click)="handleNo()"
-            [disabled]="feature.properties.type !== 'node'"
-        >
-            <ion-icon name="close" slot="start"></ion-icon>
-            {{ 'SHARED.NO' | translate }}
-        </ion-button>
     </div>
-</ion-card>
+    <div class="actions">
+        <button
+            mat-flat-button
+            class="yes-button"
+            type="button"
+            [disabled]="disabled()"
+            (click)="handleYes()"
+        >
+            <mat-icon fontSet="material-symbols-rounded">check</mat-icon>
+            {{ 'SHARED.YES' | translate }}
+        </button>
+        <button
+            mat-button
+            class="no-button"
+            type="button"
+            (click)="handleNo()"
+            [disabled]="disabled() || !canSayNo()"
+        >
+            <mat-icon fontSet="material-symbols-rounded">close</mat-icon>
+            {{ 'SHARED.NO' | translate }}
+        </button>
+    </div>
+    @if (!canSayNo()) {
+    <p class="survey-card__hint">
+        {{ 'MODAL_SELECTED_ITEM.SURVEY_NO_NODE_ONLY' | translate }}
+    </p>
+    }
+</section>

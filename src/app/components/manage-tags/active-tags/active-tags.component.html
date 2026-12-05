@@ -1,82 +1,80 @@
-<ion-header color="primary">
-    <ion-toolbar color="primary">
-        <ion-buttons style="min-width: 32px" slot="primary">
-            <ion-button (click)="modalCtrl.dismiss(false)">
-                <ion-icon
-                    name="chevron-back-outline"
-                    slot="icon-only"
-                ></ion-icon>
-            </ion-button>
-        </ion-buttons>
-        <ion-title>
-            {{ 'MANAGE_TAGS.ACTIVE_TAGS' | translate }}
-        </ion-title>
-    </ion-toolbar>
-</ion-header>
+<main class="tag-dialog">
+    <app-screen-header
+        [title]="'MANAGE_TAGS.ACTIVE_TAGS' | translate"
+        (backRequested)="close()"
+    ></app-screen-header>
 
-<ion-content>
-    <div id="searchSelect">
-        <div id="searchDiv">
-            <ion-searchbar
+    <div class="tag-dialog__search">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-icon matPrefix fontSet="material-symbols-rounded"
+                >search</mat-icon
+            >
+            <input
+                #searchInput
+                matInput
+                type="search"
                 autocomplete="off"
                 autocorrect="off"
                 autocapitalize="none"
-                inputmode="text"
-                [(ngModel)]="searchText"
-                [debounce]="300"
-            ></ion-searchbar>
-        </div>
+                [value]="searchText()"
+                [placeholder]="'SHARED.SEARCH' | translate"
+                (input)="onSearchInput(searchInput.value)"
+            />
+        </mat-form-field>
     </div>
-    <div class="listTag">
-        <ion-list style="overflow-y: auto" *ngIf="searchText.length > 2">
-            <ion-item
-                *ngFor="
-                    let tag of tagsService.tags
-                        | filtersTagsByIds: tagsService.hiddenTagsIds:true
-                        | filterDeprecatedTag
-                        | filterByTagsContent
-                            : [
-                                  configService.config.languageTags,
-                                  configService.config.countryTags
-                              ]
-                            : searchText
-                "
-                class="ion-no-padding"
-            >
+
+    <div class="tag-dialog__list">
+        @if (searchText().length > 2) {
+            @for (
+                tag of tagsService.tags()
+                    | filtersTagsByIds: tagsService.hiddenTagsIds() : true
+                    | filterDeprecatedTag
+                    | filterByTagsContent
+                        : [
+                              configService.config().languageTags,
+                              configService.config().countryTags,
+                          ]
+                        : searchText();
+                track tag.id
+            ) {
                 <app-tag-list-element
-                    style="width: 100%"
                     [tag]="tag"
-                    [countryTags]="configService.config.countryTags"
-                    [languageTags]="configService.config.languageTags"
-                    [jsonSprites]="tagsService.jsonSprites"
+                    [countryTags]="configService.config().countryTags"
+                    [languageTags]="configService.config().languageTags"
+                    [jsonSprites]="tagsService.jsonSprites()"
                     [geometriesFilter]="['point']"
-                    [bookmarksIds]="tagsService.bookmarksIds"
+                    [bookmarksIds]="tagsService.bookmarksIds()"
                     [showHideTagButton]="true"
                     (removeBookmark)="tagsService.removeBookMark(tag)"
                     (addBookmark)="tagsService.addBookMark(tag)"
                     (addHiddenTag)="addHiddenTag($event)"
+                ></app-tag-list-element>
+            } @empty {
+                <div class="tag-dialog__empty">
+                    <mat-icon fontSet="material-symbols-rounded"
+                        >search_off</mat-icon
+                    >
+                    <p>{{ 'SHARED.NO_RESULTS' | translate }}</p>
+                </div>
+            }
+        } @else {
+            <div class="tag-dialog__empty">
+                <mat-icon fontSet="material-symbols-rounded"
+                    >manage_search</mat-icon
                 >
-                </app-tag-list-element>
-            </ion-item>
-        </ion-list>
-
-        <div *ngIf="searchText.length <= 2">
-            <h4 style="text-align: center">
-                {{
-                    'MODAL_SELECTED_ITEM.SEARCH_TAG_AT_LEAST_3_LETTERS'
-                        | translate
-                }}
-            </h4>
-        </div>
+                <p>
+                    {{
+                        'MODAL_SELECTED_ITEM.SEARCH_TAG_AT_LEAST_3_LETTERS'
+                            | translate
+                    }}
+                </p>
+            </div>
+        }
     </div>
-</ion-content>
 
-<ion-footer id="footer">
-    <ion-button
-        ion-button
-        color="primary"
-        (click)="modalCtrl.dismiss(refreshFilterMapAfterClose)"
-    >
-        {{ 'SHARED.CLOSE' | translate }}
-    </ion-button>
-</ion-footer>
+    <footer class="tag-dialog__footer">
+        <button mat-flat-button type="button" (click)="close()">
+            {{ 'SHARED.CLOSE' | translate }}
+        </button>
+    </footer>
+</main>

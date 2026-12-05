@@ -1,174 +1,167 @@
-<div id="container" *ngIf="!loading">
-    <div id="searchSelect">
-        <div id="searchDiv">
-            <ion-searchbar
+@if (!loading) {
+<main class="category-picker">
+    <app-screen-header
+        [title]="'MODAL_SELECTED_ITEM.SELECT_CATEGORY' | translate"
+        [respectSafeArea]="!embedded()"
+        (backRequested)="cancel()"
+    ></app-screen-header>
+
+    <div class="category-search">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-icon matPrefix fontSet="material-symbols-rounded"
+                >search</mat-icon
+            >
+            <input
+                #searchInput
+                matInput
+                type="search"
                 autocomplete="off"
                 autocorrect="off"
                 autocapitalize="none"
-                inputmode="text"
-                [(ngModel)]="searchText"
-                [debounce]="300"
-            ></ion-searchbar>
-        </div>
+                [value]="searchText()"
+                [placeholder]="'SHARED.SEARCH' | translate"
+                (input)="onSearchInput(searchInput.value)"
+            />
+        </mat-form-field>
     </div>
 
-    <ion-content>
-        <div class="listTag" *ngIf="searchText.length > 2 ">
-            <ion-list style="overflow-y: auto">
-                <ion-item
-                    *ngFor="let tag of currentListOfTags
-                        | filtersTagsByIds:tagsService.hiddenTagsIds:true
-                        | filterDeprecatedTag 
-                        | filterBySearchable 
-                        | filterExcludeTagByCountryCode:countryTags 
-                        | filterByByGeometryType:[geometryType]
-                        | filterByTagsContent:[configService.config.languageTags, configService.config.countryTags]:searchText
-                        | limitDisplayTags:50;"
-                    class="ion-no-padding"
-                >
-                    <app-tag-list-element
-                        style="width: 100%"
-                        [tag]="tag"
-                        [countryTags]="configService.config.countryTags"
-                        [languageTags]="configService.config.languageTags"
-                        [jsonSprites]="tagsService.jsonSprites"
-                        [geometriesFilter]="geometriesPossible"
-                        [bookmarksIds]="tagsService.bookmarksIds"
-                        [oldTagConfig]="oldTagConfig"
-                        (removeBookmark)="tagsService.removeBookMark(tag)"
-                        (addBookmark)="tagsService.addBookMark(tag)"
-                        (selected)="selected($event)"
-                    >
-                    </app-tag-list-element>
-                </ion-item>
-            </ion-list>
-
-            <!-- Add custum value (from searchBar to the key) -->
-            <div>
-                <h4>{{ 'MODAL_SELECTED_ITEM.CUSTOM_KEY_VALUE' | translate}}</h4>
-                <ion-chip *ngFor="let k of tagsService.primaryKeys | sortArray">
-                    <ion-label
-                        color="primary"
-                        (click)="addCustomValue(k,searchText.toLowerCase())"
-                        >{{ k }}={{searchText | lowercase}}</ion-label
-                    >
-                </ion-chip>
-            </div>
+    <div
+        class="category-content"
+        (pointerdown)="startSwipe($event)"
+        (pointerup)="endSwipe($event)"
+        (pointercancel)="cancelSwipe()"
+    >
+        @if (searchText().length > 2) {
+        <div class="category-list">
+            @for ( tag of currentListOfTags | filtersTagsByIds:
+            tagsService.hiddenTagsIds() : true | filterDeprecatedTag |
+            filterBySearchable | filterExcludeTagByCountryCode: countryTags |
+            filterByByGeometryType: [geometryType] | filterByTagsContent :
+            [configService.config().languageTags,
+            configService.config().countryTags] : searchText() |
+            limitDisplayTags: 50; track tag.id ) {
+            <app-tag-list-element
+                [tag]="tag"
+                [countryTags]="configService.config().countryTags"
+                [languageTags]="configService.config().languageTags"
+                [jsonSprites]="tagsService.jsonSprites()"
+                [geometriesFilter]="geometriesPossible"
+                [bookmarksIds]="tagsService.bookmarksIds()"
+                [oldTagConfig]="oldTagConfig"
+                (removeBookmark)="tagsService.removeBookMark(tag)"
+                (addBookmark)="tagsService.addBookMark(tag)"
+                (selected)="selected($event)"
+            ></app-tag-list-element>
+            }
         </div>
 
-        <div
-            class="listTag"
-            *ngIf="searchText.length < 3 "
-            (swipeleft)="swipeLeft()"
-            (swiperight)="swipeRight()"
-        >
-            <p style="text-align: center; margin: 0px 0px 24px">
-                {{ 'MODAL_SELECTED_ITEM.SEARCH_TAG_AT_LEAST_3_LETTERS' |
-                translate}}
+        <section class="custom-values">
+            @if (!customValuesOpen()) {
+            <button
+                mat-stroked-button
+                class="custom-values__toggle"
+                type="button"
+                (click)="customValuesOpen.set(true)"
+            >
+                <mat-icon fontSet="material-symbols-rounded">add</mat-icon>
+                {{ 'MODAL_SELECTED_ITEM.CUSTOM_KEY_VALUE' | translate }}
+            </button>
+            } @else {
+            <h2>{{ 'MODAL_SELECTED_ITEM.CUSTOM_KEY_VALUE' | translate }}</h2>
+            <p class="custom-values__hint">
+                {{ 'MODAL_SELECTED_ITEM.CUSTOM_VALUE_HINT' | translate }}
             </p>
-
-            <div class="buttonsSwitchType">
-                <ion-button
-                    ion-button
-                    (click)="changePageLastTagsBookmarks('lastTags')"
-                    class="buttonSwitchType"
-                    [disabled]="displayType === 'lastTags'"
+            <div>
+                @for (key of tagsService.primaryKeys() | sortArray; track key) {
+                <button
+                    mat-stroked-button
+                    type="button"
+                    (click)="addCustomValue(key, customValue())"
                 >
-                    <ion-icon name="time" slot="start"></ion-icon>
-                    {{'MODAL_SELECTED_ITEM.LAST_TAG_USED' | translate}}
-                </ion-button>
-                <ion-button
-                    ion-button
-                    (click)="changePageLastTagsBookmarks('bookmarks')"
-                    class="buttonSwitchType"
-                    [disabled]="displayType === 'bookmarks'"
+                    <span class="code">{{ key }}={{ customValue() }}</span>
+                </button>
+                }
+            </div>
+            } @if (customValueError(); as errorKey) {
+            <p class="custom-values__error" role="alert">
+                {{ errorKey | translate }}
+            </p>
+            }
+        </section>
+        } @else {
+        <p class="search-hint">
+            {{ 'MODAL_SELECTED_ITEM.SEARCH_TAG_AT_LEAST_3_LETTERS' | translate
+            }}
+        </p>
+
+        <mat-button-toggle-group
+            class="category-tabs"
+            [value]="displayType"
+            [attr.aria-label]="'A11Y.CATEGORY_SOURCE' | translate"
+            (change)="changePageLastTagsBookmarks($event.value)"
+        >
+            <mat-button-toggle value="lastTags">
+                <mat-icon fontSet="material-symbols-rounded">history</mat-icon>
+                {{ 'MODAL_SELECTED_ITEM.LAST_TAG_USED' | translate }}
+            </mat-button-toggle>
+            <mat-button-toggle value="bookmarks">
+                <mat-icon
+                    class="favorite-icon"
+                    fontSet="material-symbols-rounded"
+                    >favorite</mat-icon
                 >
-                    <ion-icon name="heart" slot="start"></ion-icon> {{
-                    'MODAL_SELECTED_ITEM.BOOKMARKS' | translate }}
-                </ion-button>
-            </div>
+                {{ 'MODAL_SELECTED_ITEM.BOOKMARKS' | translate }}
+            </mat-button-toggle>
+        </mat-button-toggle-group>
 
-            <div class="shadows"></div>
-
-            <div class="lastTags tagList" *ngIf="displayType == 'lastTags'">
-                <h4 style="text-align: center">
-                    {{'MODAL_SELECTED_ITEM.LAST_TAG_USED' | translate}}
-                </h4>
-
-                <ion-list style="overflow-y: auto">
-                    <ion-item
-                        *ngFor="let tag of tagsService.tags
-                      | filtersTagsByIds:tagsService.lastTagsUsedIds 
-                      | filterDeprecatedTag 
-                      | filterBySearchable 
-                      | filterExcludeTagByCountryCode:countryTags 
-                      | filterByByGeometryType:[geometryType]"
-                        class="ion-no-padding"
-                    >
-                        <app-tag-list-element
-                            style="width: 100%"
-                            [tag]="tag"
-                            [countryTags]="configService.config.countryTags"
-                            [languageTags]="configService.config.languageTags"
-                            [jsonSprites]="tagsService.jsonSprites"
-                            [geometriesFilter]="geometriesPossible"
-                            [bookmarksIds]="tagsService.bookmarksIds"
-                            [oldTagConfig]="oldTagConfig"
-                            (removeBookmark)="removeBookmark($event)"
-                            (addBookmark)="addBookmark($event)"
-                            (selected)="selected($event)"
-                        >
-                        </app-tag-list-element>
-                    </ion-item>
-                </ion-list>
-            </div>
-
-            <div class="bookmarks tagList" *ngIf="displayType == 'bookmarks'">
-                <h4 style="text-align: center">
-                    {{ 'MODAL_SELECTED_ITEM.BOOKMARKS' | translate }}
-                </h4>
-
-                <ion-list style="overflow-y: auto">
-                    <ion-item
-                        *ngFor="let tag of tagsService.tags 
-                | filtersTagsByIds:tagsService.bookmarksIds
-                | filterExcludeTagByCountryCode:countryTags 
-                | filterByByGeometryType:[geometryType]"
-                        class="ion-no-padding"
-                    >
-                        <app-tag-list-element
-                            style="width: 100%"
-                            [tag]="tag"
-                            [countryTags]="configService.config.countryTags"
-                            [languageTags]="configService.config.languageTags"
-                            [jsonSprites]="tagsService.jsonSprites"
-                            [geometriesFilter]="geometriesPossible"
-                            [bookmarksIds]="tagsService.bookmarksIds"
-                            [oldTagConfig]="oldTagConfig"
-                            (removeBookmark)="removeBookmark($event)"
-                            (addBookmark)="addBookmark($event)"
-                            (selected)="selected($event)"
-                        >
-                        </app-tag-list-element>
-                    </ion-item>
-                </ion-list>
-            </div>
+        <div class="category-list">
+            @if (displayType === 'lastTags') { @for ( tag of tagsService.tags()
+            | filtersTagsByIds: tagsService.lastTagsUsedIds() |
+            filterDeprecatedTag | filterBySearchable |
+            filterExcludeTagByCountryCode: countryTags | filterByByGeometryType:
+            [geometryType]; track tag.id ) {
+            <app-tag-list-element
+                [tag]="tag"
+                [countryTags]="configService.config().countryTags"
+                [languageTags]="configService.config().languageTags"
+                [jsonSprites]="tagsService.jsonSprites()"
+                [geometriesFilter]="geometriesPossible"
+                [bookmarksIds]="tagsService.bookmarksIds()"
+                [oldTagConfig]="oldTagConfig"
+                (removeBookmark)="removeBookmark($event)"
+                (addBookmark)="addBookmark($event)"
+                (selected)="selected($event)"
+            ></app-tag-list-element>
+            } } @else { @for ( tag of tagsService.tags() | filtersTagsByIds:
+            tagsService.bookmarksIds() | filterExcludeTagByCountryCode:
+            countryTags | filterByByGeometryType: [geometryType]; track tag.id )
+            {
+            <app-tag-list-element
+                [tag]="tag"
+                [countryTags]="configService.config().countryTags"
+                [languageTags]="configService.config().languageTags"
+                [jsonSprites]="tagsService.jsonSprites()"
+                [geometriesFilter]="geometriesPossible"
+                [bookmarksIds]="tagsService.bookmarksIds()"
+                [oldTagConfig]="oldTagConfig"
+                (removeBookmark)="removeBookmark($event)"
+                (addBookmark)="addBookmark($event)"
+                (selected)="selected($event)"
+            ></app-tag-list-element>
+            } }
         </div>
-    </ion-content>
+        }
+    </div>
 
-    <ion-footer>
-        <div class="actions">
-            <ion-button tappable (click)="dismiss()" fill="clear">
-                <ion-icon name="close" slot="start"></ion-icon>
-                {{ 'SHARED.CANCEL' | translate }}
-            </ion-button>
-        </div>
-    </ion-footer>
+    <footer class="category-footer">
+        <button mat-button type="button" (click)="cancel()">
+            {{ 'SHARED.CANCEL' | translate }}
+        </button>
+    </footer>
+</main>
+} @else {
+<div class="category-loading" role="status">
+    <mat-spinner diameter="44"></mat-spinner>
+    <p>{{ 'MODAL_SELECTED_ITEM.LOADING' | translate }}</p>
 </div>
-<div *ngIf="loading" style="height: 100%">
-    <!-- <ion-header>
-  <ion-toolbar> -->
-    <ion-title> {{ 'MODAL_SELECTED_ITEM.LOADING' | translate}} </ion-title>
-    <!-- </ion-toolbar>
-</ion-header> -->
-</div>
+}

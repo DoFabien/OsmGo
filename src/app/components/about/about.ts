@@ -1,31 +1,27 @@
-import { Component } from '@angular/core'
-
-import { Platform, ModalController, NavController } from '@ionic/angular'
-import { ToastController } from '@ionic/angular'
-
+import { Component, inject } from '@angular/core'
+import { MatIconModule } from '@angular/material/icon'
+import { MatListModule } from '@angular/material/list'
+import { ScreenHeaderComponent } from '@components/shared/screen-header/screen-header'
+import { TranslateModule } from '@ngx-translate/core'
 import { ConfigService } from '@services/config.service'
+import { OverlayNavigationService } from '@services/overlay-navigation.service'
+
 @Component({
     selector: 'page-about',
     templateUrl: './about.html',
+    styleUrls: ['./about.scss'],
+    imports: [
+        MatIconModule,
+        MatListModule,
+        ScreenHeaderComponent,
+        TranslateModule,
+    ],
 })
 export class AboutPage {
-    constructor(
-        public configService: ConfigService,
-        public platform: Platform,
-        public viewCtrl: ModalController,
-        public navCtrl: NavController,
-        public toastController: ToastController
-    ) {}
+    readonly configService = inject(ConfigService)
+    private readonly overlayNavigation = inject(OverlayNavigationService)
 
-    async presentToast() {
-        const toast = await this.toastController.create({
-            message: 'You have activated the developer mode!',
-            duration: 2000,
-        })
-        toast.present()
-    }
-
-    dismiss(data = null) {
-        this.viewCtrl.dismiss(data)
+    back(): void {
+        void this.overlayNavigation.close()
     }
 }

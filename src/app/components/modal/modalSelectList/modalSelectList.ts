@@ -1,44 +1,75 @@
-import { Component } from '@angular/core'
-import { ModalController, Platform, NavParams } from '@ionic/angular'
+import { Component, inject, input, type OnInit, signal } from '@angular/core'
+import { MatButtonModule } from '@angular/material/button'
+import { MatDialogRef } from '@angular/material/dialog'
+import { MatFormFieldModule } from '@angular/material/form-field'
+import { MatIconModule } from '@angular/material/icon'
+import { MatInputModule } from '@angular/material/input'
+import { MatRadioModule } from '@angular/material/radio'
+import { TranslateModule } from '@ngx-translate/core'
+import type { Preset, PresetOption } from '@osmgo/type'
+import { FilterByCountryCode } from '@pipes/filterByCountryCode.pipe'
+import { FilterByPresetsContentPipe } from '@pipes/filterByPresetsContent.pipe'
 import { ConfigService } from '@services/config.service'
+
+interface ModalSelectListData {
+    key: string
+    preset: Preset
+    value: string
+}
+
+interface SelectablePresetOption extends PresetOption {
+    tags?: Record<string, string>
+}
+
+interface ModalSelectListResult {
+    key: string
+    value: string
+    tags?: Record<string, string>
+}
 
 @Component({
     templateUrl: './modalSelectList.html',
     styleUrls: ['./modalSelectList.scss'],
     selector: 'modal-select-list',
+    imports: [
+        FilterByCountryCode,
+        FilterByPresetsContentPipe,
+        MatButtonModule,
+        MatFormFieldModule,
+        MatIconModule,
+        MatInputModule,
+        MatRadioModule,
+        TranslateModule,
+    ],
 })
-export class ModalSelectList {
-    data
-    searchText = ''
-    initvalue: string
-    language: string
-    countryCode: string
-    constructor(
-        public params: NavParams,
-        public modalCtrl: ModalController,
-        public platform: Platform,
-        public configService: ConfigService
-    ) {
-        this.initvalue = params.data.value
-        this.data = params.data
-        this.language = this.configService.config.languageTags
-        this.countryCode = this.configService.config.countryTags
+export class ModalSelectList implements OnInit {
+    private readonly dialogRef = inject(MatDialogRef<ModalSelectList>)
+    readonly configService = inject(ConfigService)
 
-        // this.platform.registerBackButtonAction(e => {
-        //     this.dismiss();
-        // });
+    readonly data = input.required<ModalSelectListData>()
+    readonly searchText = signal('')
+    initialValue = ''
+    readonly language = this.configService.config().languageTags
+    readonly countryCode = this.configService.config().countryTags
+
+    ngOnInit(): void {
+        this.initialValue = this.data().value
     }
 
-    dismiss(data = null) {
-        this.modalCtrl.dismiss(data)
+    onSearchInput(value: string): void {
+        this.searchText.set(value)
     }
 
-    selected(e) {
-        if (e && e.detail && this.initvalue !== e.detail) {
+    dismiss(data: ModalSelectListResult | null = null): void {
+        this.dialogRef.close(data)
+    }
+
+    selected(option: SelectablePresetOption): void {
+        if (option && this.initialValue !== option.v) {
             this.dismiss({
-                key: this.data.key,
-                value: e.detail.value.v,
-                tags: e.detail.value.tags,
+                key: this.data().key,
+                value: option.v,
+                tags: option.tags,
             })
         }
     }

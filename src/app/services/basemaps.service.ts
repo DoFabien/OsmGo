@@ -1,22 +1,41 @@
 import { HttpClient } from '@angular/common/http'
-import { Injectable } from '@angular/core'
-import { Observable } from 'rxjs'
-import { point, booleanPointInPolygon } from '@turf/turf'
-import { map } from 'rxjs/operators'
-import { Feature, MultiPolygon, Polygon } from 'geojson'
+import { inject, Service } from '@angular/core'
+import booleanPointInPolygon from '@turf/boolean-point-in-polygon'
+import { point } from '@turf/helpers'
+import type { Feature, MultiPolygon, Polygon } from 'geojson'
+import { defer, type Observable } from 'rxjs'
+import { map, shareReplay } from 'rxjs/operators'
 
-@Injectable({
-    providedIn: 'root',
-})
+/** MapLibre cannot fill the `{wkid}` placeholder of ArcGIS export URLs. */
+export const hasSupportedTileUrls = (basemap: Basemap): boolean =>
+    !basemap.tiles.some((tile) => tile.includes('{wkid}'))
+
+export interface Basemap {
+    id: string
+    name: string
+    tiles: string[]
+    scheme?: 'xyz' | 'tms'
+    max_zoom?: number
+    attribution?: { text?: string }
+    [key: string]: unknown
+}
+
+@Service()
 export class BasemapsService {
-    constructor(private http: HttpClient) {}
+    private readonly http = inject(HttpClient)
+    private readonly imagery$ = defer(() =>
+        this.http.get<Array<Feature<Polygon | MultiPolygon, Basemap>>>(
+            'assets/imagery.json'
+        )
+    ).pipe(shareReplay({ bufferSize: 1, refCount: false }))
 
-    getBasemaps$(lng: number, lat: number): Observable<Record<string, any>[]> {
-        return this.http.get<any[]>('assets/imagery.json').pipe(
-            map((features: Feature<Polygon | MultiPolygon>[]) => {
-                const result: Record<string, any>[] = []
+    getBasemaps$(lng: number, lat: number): Observable<Basemap[]> {
+        return this.imagery$.pipe(
+            map((features) => {
+                const result: Basemap[] = []
                 const p = point([lng, lat])
                 for (const feature of features) {
+                    if (!hasSupportedTileUrls(feature.properties)) continue
                     if (feature.geometry) {
                         if (booleanPointInPolygon(p, feature)) {
                             result.push(feature.properties)

@@ -1,45 +1,42 @@
-<ion-card *ngIf="tagConfig && tagConfig?.deprecated" class="alertCard">
-    <ion-card-content>
-        {{ 'ALERT.TAG_IS_DEPRECATED' | translate }}
-        <ion-button
-            *ngIf="tagConfig.replace"
-            (click)="
-                fixDeprecated.emit({
-                    old: tagConfig.tags,
-                    replace: tagConfig.replace
-                })
-            "
-        >
-            <ion-icon name="hammer"></ion-icon>
-        </ion-button>
-    </ion-card-content>
-</ion-card>
-
-<ion-card
-    *ngIf="
-        tagConfig &&
-        tagConfig?.alert &&
-        (tagConfig?.alert[language] || tagConfig?.alert['en'])
-    "
-    class="alertCard"
->
-    <ion-card-content>
-        {{ tagConfig?.alert[language] || tagConfig?.alert['en'] }}
-    </ion-card-content>
-</ion-card>
-
-<ion-card
-    *ngIf="
-        tagConfig &&
-        tagConfig?.warning &&
-        (tagConfig?.warning[language] || tagConfig?.warning['en']) &&
-        (!tagConfig.warningCountryCodes ||
-            tagConfig.warningCountryCodes.includes(countryCode))
-    "
-    class="warningtCard"
->
-    <ion-card-content>
-        <!-- TODO bug? -->
-        {{ tagConfig?.warning[language] || tagConfig?.warning['en'] }}
-    </ion-card-content>
-</ion-card>
+@if (tagConfig(); as config) {
+    @if (config.deprecated) {
+        <section class="notice notice--error" role="alert">
+            <mat-icon fontSet="material-symbols-rounded">warning</mat-icon>
+            <p>{{ 'ALERT.TAG_IS_DEPRECATED' | translate }}</p>
+            @if (config.replace && canFix()) {
+                <button
+                    mat-stroked-button
+                    type="button"
+                    (click)="
+                        fixDeprecated.emit({
+                            old: config.tags,
+                            replace: config.replace,
+                        })
+                    "
+                >
+                    <mat-icon fontSet="material-symbols-rounded"
+                        >build</mat-icon
+                    >
+                    {{ 'ALERT.FIX' | translate }}
+                </button>
+            }
+        </section>
+    }
+    @if (config.alert && (config.alert[language()] || config.alert['en'])) {
+        <section class="notice notice--error" role="alert">
+            <mat-icon fontSet="material-symbols-rounded">error</mat-icon>
+            <p>{{ config.alert[language()] || config.alert['en'] }}</p>
+        </section>
+    }
+    @if (
+        config.warning &&
+        (config.warning[language()] || config.warning['en']) &&
+        (!config.warningCountryCodes ||
+            config.warningCountryCodes.includes(countryCode()))
+    ) {
+        <section class="notice notice--warning" role="status">
+            <mat-icon fontSet="material-symbols-rounded">info</mat-icon>
+            <p>{{ config.warning[language()] || config.warning['en'] }}</p>
+        </section>
+    }
+}

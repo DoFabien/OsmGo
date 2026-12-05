@@ -1,78 +1,105 @@
-<div class="content">
-    <div
-        class="tag-icon"
-        style="width: 50px"
-        [style.background-color]="tag.markerColor ? tag.markerColor : 'black'"
-    >
-        <div class="icon-wrapper">
-            <app-icon
-                [icon]="tag.icon"
-                style="display: block"
-                [jsonSprites]="jsonSprites"
-            >
-            </app-icon>
-        </div>
-    </div>
-
-    <div
-        *ngIf="!isHiddenTag"
-        (click)="addOrRemoveBookmark(tag)"
-        style="width: 36px"
-        class="bookmark"
-    >
-        <ion-icon
-            [style.color]="
-                (tag | isBookmarked: bookmarksIds) ? '#f71000' : '#d8d8d8'
+<article class="tag-row" [class.is-current]="oldTagConfig()?.id === tag().id">
+    <button class="tag-row__main" type="button" (click)="selected.emit(tag())">
+        <span
+            class="tag-icon"
+            [style.background-color]="
+                tag().markerColor || 'var(--osmgo-marker-fallback)'
             "
-            name="heart"
-            item-left
-            style="font-size: 26px; height: 100%; width: 100%"
-        ></ion-icon>
-    </div>
-
-    <div class="tag-text spacer" (click)="selected.emit(tag)">
-        <b [style.color]="oldTagConfig?.id === tag.id ? '#3b22dd' : 'black'">{{
-            tag?.lbl ? (tag?.lbl)[languageTags] || (tag?.lbl)['en'] : null
-        }}</b>
-
-        <br />
-        <span style="font-size: 0.8em">{{ tag?.tags | displayTags }}</span>
-        <br />
-        <span style="font-size: 11px; font-style: italic">
-            {{
-                tag?.description
-                    ? (tag?.description)[languageTags] ||
-                      (tag?.description)['en']
-                    : ''
-            }}
+            aria-hidden="true"
+        >
+            <app-icon
+                [icon]="tag().icon"
+                [jsonSprites]="jsonSprites()"
+                renderMode="svg"
+            ></app-icon>
         </span>
-    </div>
 
-    <div class="action" *ngIf="oldTagConfig?.id === tag.id">
-        <ion-icon
-            name="checkmark"
-            item-left
-            [style.color]="oldTagConfig?.id === tag.id ? 'green' : 'black'"
-            style="font-size: 26px; height: 100%"
-        ></ion-icon>
-    </div>
-    <div *ngIf="isHiddenTag">
-        <ion-button
-            class="ion-no-margin buttonUnhideTag"
-            color="success"
-            (click)="removeHiddenTag.emit(tag)"
-        >
-            <ion-icon name="add-circle"> </ion-icon>
-        </ion-button>
-    </div>
+        <span class="tag-copy">
+            <strong>{{
+                tag().lbl?.[languageTags()] || tag().lbl?.['en']
+            }}</strong>
+            <span class="tag-values">{{
+                $safeNavigationMigration(tag()?.tags) | displayTags
+            }}</span>
+            @if (
+                tag().description?.[languageTags()] || tag().description?.['en']
+            ) {
+                <span class="tag-description">
+                    {{
+                        tag().description?.[languageTags()] ||
+                            tag().description?.['en']
+                    }}
+                </span>
+            }
+        </span>
+    </button>
 
-    <div *ngIf="showHideTagButton">
-        <ion-button
-            class="ion-no-margin buttonUnhideTag"
-            color="danger"
-            (click)="addHiddenTag.emit(tag)"
-        >
-            <ion-icon name="remove-circle"> </ion-icon>
-        </ion-button>
+    <div class="tag-actions">
+        @if (!isHiddenTag()) {
+            <button
+                mat-icon-button
+                type="button"
+                [class.is-bookmarked]="tag() | isBookmarked: bookmarksIds()"
+                [matTooltip]="
+                    (tag() | isBookmarked: bookmarksIds())
+                        ? ('A11Y.REMOVE_BOOKMARK' | translate)
+                        : ('A11Y.ADD_BOOKMARK' | translate)
+                "
+                [attr.aria-label]="
+                    (tag() | isBookmarked: bookmarksIds())
+                        ? ('A11Y.REMOVE_BOOKMARK' | translate)
+                        : ('A11Y.ADD_BOOKMARK' | translate)
+                "
+                (click)="addOrRemoveBookmark(tag())"
+            >
+                <mat-icon
+                    class="favorite-icon"
+                    fontSet="material-symbols-rounded"
+                    aria-hidden="true"
+                >
+                    favorite
+                </mat-icon>
+            </button>
+        }
+
+        @if (oldTagConfig()?.id === tag().id) {
+            <span
+                class="current-indicator"
+                role="img"
+                [attr.aria-label]="'A11Y.SELECTED' | translate"
+            >
+                <mat-icon fontSet="material-symbols-rounded"
+                    >check_circle</mat-icon
+                >
+            </span>
+        }
+
+        @if (isHiddenTag()) {
+            <button
+                mat-icon-button
+                class="show-action"
+                type="button"
+                [attr.aria-label]="'A11Y.SHOW_TAG' | translate"
+                (click)="removeHiddenTag.emit(tag())"
+            >
+                <mat-icon fontSet="material-symbols-rounded"
+                    >visibility</mat-icon
+                >
+            </button>
+        }
+
+        @if (showHideTagButton()) {
+            <button
+                mat-icon-button
+                class="hide-action"
+                type="button"
+                [attr.aria-label]="'A11Y.HIDE_TAG' | translate"
+                (click)="addHiddenTag.emit(tag())"
+            >
+                <mat-icon fontSet="material-symbols-rounded"
+                    >visibility_off</mat-icon
+                >
+            </button>
+        }
     </div>
-</div>
+</article>

@@ -1,14 +1,78 @@
-import { Injectable, EventEmitter } from '@angular/core'
-import { Storage } from '@ionic/storage-angular'
+import { DOCUMENT } from '@angular/common'
 import { HttpClient } from '@angular/common/http'
+import { Injector, inject, Service, signal } from '@angular/core'
+import type { ChangesetBbox } from '@app/utils/changeset-bbox'
+import { environment } from '@environments/environment'
 import { TranslateService } from '@ngx-translate/core'
-import { environment } from '@environments/environment.prod'
-import { Platform } from '@ionic/angular'
-import { map } from 'rxjs/operators'
-import { from, Observable } from 'rxjs'
-import { TagConfig } from '@osmgo/type'
+import {
+    BING_MAX_ZOOM,
+    IGN_BDORTHO_ID,
+    IGN_BDORTHO_MAX_ZOOM,
+    IGN_BDORTHO_TILE_URL,
+} from '@osmgo/shared/basemap.constants'
+import type { CountryCode, Iso6391Language } from '@osmgo/type'
+import { AppStorage } from '@services/app-storage.service'
+import type { Basemap } from '@services/basemaps.service'
+import { DataService } from '@services/data.service'
 import { TagsService } from '@services/tags.service'
-import { CountryCode } from '@osmgo/type'
+import { from, type Observable } from 'rxjs'
+import { map } from 'rxjs/operators'
+
+/**
+ * Country used to pick regional tag options: the region of the browser
+ * locale, or the main country of its language when it carries none.
+ */
+export const defaultCountryFromLocale = (
+    languages: readonly string[] = []
+): string => {
+    for (const language of languages) {
+        const region = language.split('-')[1]
+        if (region && /^[A-Za-z]{2}$/.test(region)) return region.toUpperCase()
+    }
+    for (const language of languages) {
+        try {
+            // `es-419` or `ar-001` carry a numeric area, not a country
+            const region = new Intl.Locale(language).maximize().region
+            if (region && /^[A-Z]{2}$/.test(region)) return region
+        } catch {
+            // Not a valid BCP 47 tag: try the next preferred language.
+        }
+    }
+    return 'GB'
+}
+
+/**
+ * The interface language to use for a requested one: itself when it is
+ * offered, else the offered variant of the same language (`zh` is only
+ * offered as `zh-CN` and `zh-TW`), else English.
+ */
+export const resolveUiLanguage = (
+    requested: string,
+    offered: readonly string[],
+    preferred: readonly string[] = []
+): string => {
+    if (offered.includes(requested)) return requested
+    const base = requested.split('-')[0]
+    const variants = offered.filter(
+        (language) => language.split('-')[0] === base
+    )
+    if (variants.length === 0) return 'en'
+    for (const language of preferred) {
+        if (variants.includes(language)) return language
+        try {
+            const { script, region } = new Intl.Locale(language).maximize()
+            if (language.split('-')[0] !== base) continue
+            const match = variants.find((variant) => {
+                const locale = new Intl.Locale(variant).maximize()
+                return locale.script === script || locale.region === region
+            })
+            if (match) return match
+        } catch {
+            // Not a valid BCP 47 tag: try the next preferred language.
+        }
+    }
+    return variants[0]
+}
 
 export interface User {
     uid: string
@@ -21,6 +85,22 @@ export interface Changeset {
     last_changeset_activity: number
     created_at: number
     comment: string
+    /** Area already covered by the uploads sent to this changeset. */
+    bbox?: ChangesetBbox
+}
+
+export interface AppVersion {
+    appName: string
+    appVersionCode: string
+    appVersionNumber: string
+    platform?: string
+    branch?: string
+    shortHash?: string
+}
+
+interface I18nConfig {
+    uiLanguages: string[]
+    language: Iso6391Language[]
 }
 
 export interface Config {
@@ -28,7 +108,7 @@ export interface Config {
     lockMapHeading: boolean
     followPosition: boolean
     defaultPrimarykeyWindows: 'lastTags' | 'bookmarks'
-    basemap: any
+    basemap: Basemap
     filterWayByArea: boolean
     filterWayByLength: boolean
     changeSetComment: string
@@ -49,47 +129,97 @@ export interface Config {
     passwordSaved: boolean
     lastView: { lng: number; lat: number; zoom: number; bearing: number }
     centerWhenGpsIsReady: boolean
+    openObjectSheetAsPreview: boolean
     limitFeatures: number
 }
 
-@Injectable({ providedIn: 'root' })
+/**
+ * The settings kept in the `config` key. The last map view has its own key
+ * and signal: it changes on every map move and must not recompute every
+ * reader of the settings.
+ */
+export type StoredConfig = Omit<Config, 'lastView'>
+
+const LAST_VIEW_STORAGE_KEY = 'lastView'
+
+const readMapView = (value: unknown): Config['lastView'] | undefined => {
+    if (typeof value !== 'object' || value === null) return undefined
+    const view = value as Record<string, unknown>
+    const { lng, lat, zoom, bearing } = view
+    if (
+        typeof lng !== 'number' ||
+        typeof lat !== 'number' ||
+        typeof zoom !== 'number' ||
+        !Number.isFinite(lng) ||
+        !Number.isFinite(lat) ||
+        !Number.isFinite(zoom)
+    ) {
+        return undefined
+    }
+    return {
+        lng,
+        lat,
+        zoom,
+        bearing:
+            typeof bearing === 'number' && Number.isFinite(bearing)
+                ? bearing
+                : 0,
+    }
+}
+
+@Service()
 export class ConfigService {
-    constructor(
-        public localStorage: Storage,
-        private platform: Platform,
-        private http: HttpClient,
-        private translate: TranslateService
-    ) {}
-    user_info: User = {
+    readonly localStorage = inject(AppStorage)
+    private readonly http = inject(HttpClient)
+    private readonly translate = inject(TranslateService)
+    private readonly document = inject(DOCUMENT)
+    private readonly injector = inject(Injector)
+    private readonly currentZoomState = signal<number | undefined>(undefined)
+    readonly currentZoom = this.currentZoomState.asReadonly()
+    private readonly userInfoState = signal<User>({
         uid: '',
         display_name: '',
         connected: false,
-    }
+    })
+    readonly userInfo = this.userInfoState.asReadonly()
+    private readonly appVersionState = signal<AppVersion>({
+        appName: 'Osm Go!',
+        appVersionCode: '12',
+        appVersionNumber: environment.version || '0.0.0',
+        platform: environment.platform || undefined,
+        branch: environment.branch || undefined,
+        shortHash: environment.shortHash || undefined,
+    })
+    readonly appVersion = this.appVersionState.asReadonly()
+
     changeset: Changeset = {
         id: '',
         last_changeset_activity: 0,
         created_at: 0,
         comment: '',
     }
-    i18nConfig
-    countryConfig: CountryCode[]
+    i18nConfig: I18nConfig = { uiLanguages: [], language: [] }
+    get interfaceLanguages(): Iso6391Language[] {
+        const availableCodes = new Set(this.i18nConfig.uiLanguages)
+        return this.i18nConfig.language.filter((language) =>
+            availableCodes.has(language.code)
+        )
+    }
+    countryConfig: CountryCode[] = []
 
-    eventConfigIsLoaded = new EventEmitter()
     freezeMapRenderer = false
-    platforms = []
-    deviceInfo
-    baseMapSources = null
-    currentZoom: number = undefined
+    platforms: string[] = []
+    baseMapSources: Basemap[] | null = null
     selecableLayers: string[] = ['marker', 'marker_changed', 'icon-change']
 
-    defautBaseMap: any = {
+    defaultBaseMap: Basemap = {
         default: true,
         description: 'Satellite and aerial imagery.',
         i18n: true,
         icon: 'https://osmlab.github.io/editor-layer-index/sources/world/Bing.png',
         id: 'Bing',
         license_url: 'https://wiki.openstreetmap.org/wiki/Bing_Maps',
-        max_zoom: 22,
+        max_zoom: BING_MAX_ZOOM,
         min_zoom: 1,
         name: 'Bing Maps Aerial',
         no_tile_header: { 'X-VE-Tile-Info': ['no-tile'] },
@@ -105,26 +235,27 @@ export class ConfigService {
         ],
     }
 
-    config: Config = {
+    private readonly configState = signal<StoredConfig>({
         mapMarginBuffer: 50,
         lockMapHeading: true,
         followPosition: true,
         defaultPrimarykeyWindows: 'lastTags',
-        basemap: this.defautBaseMap,
+        basemap: this.defaultBaseMap,
         filterWayByArea: true,
         filterWayByLength: true,
         changeSetComment: '',
-        languageUi: window.navigator.language.split('-')[0] || null,
-        languageTags: window.navigator.language.split('-')[0] || null,
-        countryTags:
-            window.navigator.language && window.navigator.language.split('-')[1]
-                ? window.navigator.language.split('-')[1].toUpperCase()
-                : null,
+        languageUi: window.navigator.language.split('-')[0] || 'en',
+        languageTags: window.navigator.language.split('-')[0] || 'en',
+        countryTags: defaultCountryFromLocale(
+            window.navigator.languages?.length
+                ? window.navigator.languages
+                : [window.navigator.language]
+        ),
         oldTagsIcon: { display: true, year: 4 },
         displayFixmeIcon: true,
         addSurveyDate: true,
         isDevServer: false,
-        checkedKey: 'survey:date',
+        checkedKey: 'check_date',
         surveyCard: {
             display: 'always',
             year: 4,
@@ -132,65 +263,129 @@ export class ConfigService {
         isSelectableLine: true,
         isSelectablePolygon: false,
         passwordSaved: true,
-        lastView: { lng: -0.127758, lat: 51.507351, zoom: 18, bearing: 0 }, // London
         centerWhenGpsIsReady: true,
+        openObjectSheetAsPreview: false,
         limitFeatures: 10000,
+    })
+    readonly config = this.configState.asReadonly()
+    private readonly lastViewState = signal<Config['lastView']>({
+        lng: -0.127758,
+        lat: 51.507351,
+        zoom: 18,
+        bearing: 0,
+    }) // London
+    readonly lastView = this.lastViewState.asReadonly()
+
+    private normalizeBasemap(basemap: Basemap): Basemap {
+        if (basemap.id === 'Bing' && basemap.max_zoom !== BING_MAX_ZOOM) {
+            return { ...basemap, max_zoom: BING_MAX_ZOOM }
+        }
+        if (
+            basemap.id === IGN_BDORTHO_ID &&
+            (basemap.max_zoom !== IGN_BDORTHO_MAX_ZOOM ||
+                basemap.tiles.length !== 1 ||
+                basemap.tiles[0] !== IGN_BDORTHO_TILE_URL)
+        ) {
+            return {
+                ...basemap,
+                max_zoom: IGN_BDORTHO_MAX_ZOOM,
+                tiles: [IGN_BDORTHO_TILE_URL],
+            }
+        }
+        return basemap
     }
 
-    currentTagsCountryChoice = []
+    currentTagsCountryChoice: string[] = []
 
     geojsonIsLoadedFromCache = false
 
-    appVersion = {
-        appName: 'Osm Go!',
-        appVersionCode: '12',
-        appVersionNumber: environment.version || '0.0.0',
-        platform: environment.platform || undefined,
-        branch: environment.branch || undefined,
-        shortHash: environment.shortHash || undefined,
+    private storedConfigUnreadable = false
+
+    /**
+     * The stored configuration could not be read: the defaults in use must not
+     * be written over it. Changes stay in memory until the next start.
+     */
+    protectUnreadableStoredConfig(): void {
+        this.storedConfigUnreadable = true
+    }
+
+    private updateConfig(update: Partial<StoredConfig>): Promise<unknown> {
+        const config = { ...this.config(), ...update }
+        this.configState.set(config)
+        if (this.storedConfigUnreadable) return Promise.resolve(config)
+        return this.localStorage.set('config', config)
     }
 
     getUserInfo() {
-        return this.user_info
+        return this.userInfo()
     }
 
-    setUserInfo(_user_info) {
-        this.user_info = _user_info
-        this.localStorage.set('user_info', this.user_info)
+    setUserInfo(userInfo: User): void {
+        this.userInfoState.set(userInfo)
+        this.localStorage.set('user_info', userInfo)
     }
 
-    resetUserInfo() {
-        this.user_info = {
+    resetUserInfo(): void {
+        const userInfo: User = {
             uid: '',
             display_name: '',
             connected: false,
         }
-        this.localStorage.set('user_info', this.user_info)
+        this.userInfoState.set(userInfo)
+        this.localStorage.set('user_info', userInfo)
     }
 
     getChangeset(): Changeset {
         return this.changeset
     }
 
-    setChangeset(_id: string, _created_at, _last_changeset_activity, _comment) {
-        // alimente changeset + localstorage
+    setChangeset(
+        id: string,
+        createdAt: number,
+        lastActivity: number,
+        comment: string,
+        bbox?: ChangesetBbox
+    ): void {
         this.changeset = {
-            id: _id,
-            last_changeset_activity: _last_changeset_activity,
-            created_at: _created_at,
-            comment: _comment,
-        } // to do => ajouter le serveur?
+            id,
+            last_changeset_activity: lastActivity,
+            created_at: createdAt,
+            comment,
+            ...(bbox ? { bbox } : {}),
+        }
         this.localStorage.set('changeset', this.changeset)
     }
 
-    updateChangesetLastActivity() {
-        const time = Date.now()
-        this.changeset.last_changeset_activity = time
-        this.localStorage.set('last_changeset_activity', time.toString())
+    setChangesetBbox(bbox: ChangesetBbox): void {
+        this.changeset = { ...this.changeset, bbox }
+        this.localStorage.set('changeset', this.changeset)
     }
 
-    getI18nConfig$() {
-        return this.http.get('./assets/i18n/i18n.json').pipe(
+    invalidateChangeset(): void {
+        this.changeset = { ...this.changeset, id: '' }
+        this.localStorage.set('changeset', this.changeset)
+    }
+
+    resetChangeset(): void {
+        this.changeset = {
+            id: '',
+            last_changeset_activity: 0,
+            created_at: 0,
+            comment: '',
+        }
+        this.localStorage.set('changeset', this.changeset)
+    }
+
+    updateChangesetLastActivity(time = Date.now()): void {
+        this.changeset = {
+            ...this.changeset,
+            last_changeset_activity: time,
+        }
+        this.localStorage.set('changeset', this.changeset)
+    }
+
+    getI18nConfig$(): Observable<I18nConfig> {
+        return this.http.get<I18nConfig>('./assets/i18n/i18n.json').pipe(
             map((i18nConfig) => {
                 this.i18nConfig = i18nConfig
                 return i18nConfig
@@ -199,33 +394,82 @@ export class ConfigService {
     }
 
     getCountryConfig$(): Observable<CountryCode[]> {
-        return this.http.get('./assets/countryCode.json').pipe(
-            map((countryCode: CountryCode[]) => {
+        return this.http.get<CountryCode[]>('./assets/countryCode.json').pipe(
+            map((countryCode) => {
                 this.countryConfig = countryCode
                 return countryCode
             })
         )
     }
 
-    loadConfig$(_i18nConfig): Observable<Config> {
-        return from(this.localStorage.get('config')).pipe(
-            map((d) => {
-                if (d) {
-                    // tslint:disable-next-line:forin
-                    for (const key in d) {
-                        this.config[key] = d[key]
-                    }
-                } else {
-                    this.localStorage.set('config', this.config)
+    loadConfig$(i18nConfig: I18nConfig | undefined): Observable<Config> {
+        return from(
+            Promise.all([
+                this.localStorage.get('config'),
+                this.localStorage.get(LAST_VIEW_STORAGE_KEY),
+            ])
+        ).pipe(
+            map(([stored, storedLastView]) => {
+                const { lastView: legacyLastView, ...d } = stored ?? {}
+                const savedLastView = readMapView(storedLastView)
+                const lastView =
+                    savedLastView ??
+                    readMapView(legacyLastView) ??
+                    this.lastView()
+                const basemap = this.normalizeBasemap(
+                    d?.basemap || this.config().basemap
+                )
+                const requestedUiLanguage =
+                    d?.languageUi || this.config().languageUi || 'en'
+                const languageUi = resolveUiLanguage(
+                    requestedUiLanguage,
+                    i18nConfig?.uiLanguages ?? ['en'],
+                    window.navigator.languages ?? [window.navigator.language]
+                )
+                // V1 saved `survey:date`, its default, and never wrote this
+                // V2 setting: such a config moves once to `check_date`.
+                const savedByV1 =
+                    !!stored && !Object.hasOwn(d, 'openObjectSheetAsPreview')
+                const checkedKey: Config['checkedKey'] =
+                    savedByV1 && d.checkedKey === 'survey:date'
+                        ? 'check_date'
+                        : (d?.checkedKey ?? this.config().checkedKey)
+                const config = {
+                    ...this.config(),
+                    ...d,
+                    checkedKey,
+                    basemap,
+                    languageUi,
+                    languageTags:
+                        d?.languageTags || this.config().languageTags || 'en',
+                    countryTags:
+                        d?.countryTags || this.config().countryTags || 'GB',
+                }
+                this.configState.set(config)
+                this.lastViewState.set(lastView)
+                this.storedConfigUnreadable = false
+                if (!savedLastView && readMapView(legacyLastView)) {
+                    // The view moves to its own key before the settings drop it.
+                    this.localStorage
+                        .set(LAST_VIEW_STORAGE_KEY, lastView)
+                        .then(() => this.localStorage.set('config', config))
+                        .catch((error: unknown) =>
+                            console.warn('Could not move the map view.', error)
+                        )
+                } else if (
+                    !stored ||
+                    savedByV1 ||
+                    basemap !== d.basemap ||
+                    languageUi !== d.languageUi ||
+                    legacyLastView !== undefined
+                ) {
+                    this.localStorage.set('config', config)
                 }
 
-                this.config.languageTags = this.config.languageTags || 'en'
-                this.config.countryTags = this.config.countryTags || 'GB'
+                this.applySelectableLine(config.isSelectableLine)
+                this.applySelectablePolygon(config.isSelectablePolygon)
 
-                this.setIsSelectableLine(this.config.isSelectableLine)
-                this.setIsSelectablePolygon(this.config.isSelectablePolygon)
-
-                return this.config
+                return { ...this.config(), lastView: this.lastView() }
             })
         )
     }
@@ -234,15 +478,15 @@ export class ConfigService {
         return from(this.localStorage.get('user_info')).pipe(
             map((userInfo) => {
                 if (userInfo && userInfo.connected) {
-                    this.user_info = userInfo
+                    this.userInfoState.set(userInfo)
                 } else {
-                    this.user_info = {
+                    this.userInfoState.set({
                         uid: '',
                         display_name: '',
                         connected: false,
-                    }
+                    })
                 }
-                return this.user_info
+                return this.userInfo()
             })
         )
     }
@@ -265,243 +509,186 @@ export class ConfigService {
         )
     }
 
-    // TODO: add userInfo
-    loadConfig2$(_i18nConfig) {
-        return from(this.localStorage.get('config')).pipe(
-            map(async (d) => {
-                if (d) {
-                    // tslint:disable-next-line:forin
-                    for (const key in d) {
-                        this.config[key] = d[key]
-                    }
-                } else {
-                    this.localStorage.set('config', this.config)
-                }
-
-                this.config.languageTags = this.config.languageTags || 'en'
-                this.config.countryTags = this.config.countryTags || 'GB'
-
-                this.setIsSelectableLine(this.config.isSelectableLine)
-                this.setIsSelectablePolygon(this.config.isSelectablePolygon)
-
-                let userInfo = await this.localStorage.get('user_info')
-                if (userInfo && userInfo.connected) {
-                    this.user_info = userInfo
-                } else {
-                    this.user_info = {
-                        uid: '',
-                        display_name: '',
-                        connected: false,
-                    }
-                }
-
-                let changeset: Changeset = await this.localStorage.get(
-                    'changeset'
-                )
-                if (changeset) {
-                    this.changeset = changeset
-                } else {
-                    this.changeset = {
-                        id: '',
-                        last_changeset_activity: 0,
-                        created_at: 0,
-                        comment: this.getChangeSetComment(),
-                    }
-                }
-                console.log({
-                    config: this.config,
-                    user_info: this.user_info,
-                    changeset: this.changeset,
-                })
-                return {
-                    config: this.config,
-                    user_info: this.user_info,
-                    changeset: this.changeset,
-                }
-            })
-        )
-    }
-
-    async loadAppVersion() {
-        this.appVersion.appVersionNumber = environment.version
-        console.log(this.appVersion)
-    }
-
-    getAppVersion() {
-        return this.appVersion
+    async loadAppVersion(): Promise<void> {
+        this.appVersionState.update((appVersion) => ({
+            ...appVersion,
+            appVersionNumber: environment.version,
+        }))
     }
 
     //Osm Go! 1.6.2-dev PWA
     getAppFullVersion() {
-        const isDev = this.appVersion.branch === 'develop'
-        const platform = this.appVersion.platform
-        return `${this.appVersion.appName} ${this.appVersion.appVersionNumber}${
+        const appVersion = this.appVersion()
+        const isDev = appVersion.branch === 'develop'
+        const platform = appVersion.platform
+        return `${appVersion.appName} ${appVersion.appVersionNumber}${
             isDev ? '-dev' : ''
         } ${platform ? platform : ''}`
     }
 
-    setMapMarginBuffer(buffer: number) {
-        this.config.mapMarginBuffer = buffer
-        this.localStorage.set('config', this.config)
+    setMapMarginBuffer(buffer: number): void {
+        void this.updateConfig({ mapMarginBuffer: buffer })
+    }
+
+    setCurrentZoom(zoom: number): void {
+        this.currentZoomState.set(zoom)
     }
     getMapMarginBuffer() {
-        return this.config.mapMarginBuffer
+        return this.config().mapMarginBuffer
     }
 
-    setLimitFeatures(limit: number) {
-        this.config.limitFeatures = limit
-        this.localStorage.set('config', this.config)
+    setLimitFeatures(limit: number): void {
+        void this.updateConfig({ limitFeatures: limit })
     }
     getLimitFeatures() {
-        return this.config.limitFeatures
+        return this.config().limitFeatures
     }
 
-    setChangeSetComment(comment: string) {
-        this.config.changeSetComment = comment
-        this.localStorage.set('config', this.config)
+    setChangeSetComment(comment: string): void {
+        void this.updateConfig({ changeSetComment: comment })
     }
     getChangeSetComment() {
-        return this.config.changeSetComment
+        return this.config().changeSetComment
     }
 
-    setLockMapHeading(isLockMapHeading: boolean) {
-        this.config.lockMapHeading = isLockMapHeading
-        this.localStorage.set('config', this.config)
+    setLockMapHeading(isLockMapHeading: boolean): void {
+        void this.updateConfig({ lockMapHeading: isLockMapHeading })
     }
     getLockMapHeading() {
-        return this.config.lockMapHeading
+        return this.config().lockMapHeading
     }
 
-    setFollowPosition(isFollowingPosition: boolean) {
-        this.config.followPosition = isFollowingPosition
-        this.localStorage.set('config', this.config)
+    setFollowPosition(isFollowingPosition: boolean): void {
+        void this.updateConfig({ followPosition: isFollowingPosition })
     }
     getFollowPosition() {
-        return this.config.followPosition
+        return this.config().followPosition
     }
 
     setDefaultPrimarykeyWindows(
         defaultPrimarykeyWindows: 'lastTags' | 'bookmarks'
-    ) {
-        this.config.defaultPrimarykeyWindows = defaultPrimarykeyWindows
-        this.localStorage.set('config', this.config)
+    ): void {
+        void this.updateConfig({ defaultPrimarykeyWindows })
     }
 
     getDefaultPrimarykeyWindows() {
-        return this.config.defaultPrimarykeyWindows
+        return this.config().defaultPrimarykeyWindows
     }
 
-    setBasemap(basemap: any) {
-        this.config.basemap = basemap
-        this.localStorage.set('config', this.config)
+    setBasemap(basemap: Basemap): void {
+        void this.updateConfig({ basemap: this.normalizeBasemap(basemap) })
     }
 
     getBasemap() {
-        return this.config.basemap
+        return this.config().basemap
     }
 
     /* Boolean, activé ou pas */
-    setFilterWayByArea(enable: boolean) {
-        this.config.filterWayByArea = enable
-        this.localStorage.set('config', this.config)
+    setFilterWayByArea(enable: boolean): void {
+        void this.updateConfig({ filterWayByArea: enable })
     }
     getFilterWayByArea() {
-        return this.config.filterWayByArea
+        return this.config().filterWayByArea
     }
 
-    setFilterWayByLength(enable: boolean) {
-        this.config.filterWayByLength = enable
-        this.localStorage.set('config', this.config)
+    setFilterWayByLength(enable: boolean): void {
+        void this.updateConfig({ filterWayByLength: enable })
     }
 
     getFilterWayByLength() {
-        return this.config.filterWayByLength
+        return this.config().filterWayByLength
     }
 
-    setUiLanguage(lang: string) {
-        this.config.languageUi = lang
+    setUiLanguage(lang: string): void {
+        this.applyUiLanguage(lang)
+        void this.updateConfig({ languageUi: lang })
+    }
+
+    applyUiLanguage(lang: string): void {
+        this.document.documentElement.lang = lang
+        this.document.documentElement.dir = ['ar', 'he'].includes(
+            lang.split('-')[0].toLowerCase()
+        )
+            ? 'rtl'
+            : 'ltr'
         this.translate.use(lang)
-        this.localStorage.set('config', this.config)
     }
 
     getUiLanguage() {
-        return this.config.languageUi
+        return this.config().languageUi
     }
 
-    setLanguageTags(lang: string) {
-        this.config.languageTags = lang
-        // this.currentTagsCountryChoice = this.i18nConfig.tags.find(l => l.language == lang).country;
-        // this.config.countryTags = this.currentTagsCountryChoice[0].region;
-        this.localStorage.set('config', this.config)
+    setLanguageTags(lang: string): void {
+        void this.updateConfig({ languageTags: lang })
     }
 
-    setCountryTags(country: string) {
-        this.config.countryTags = country
-        this.localStorage.set('config', this.config)
+    setCountryTags(country: string): void {
+        void this.updateConfig({ countryTags: country })
     }
 
     getOldTagsIcon() {
-        return this.config.oldTagsIcon
+        return this.config().oldTagsIcon
     }
 
-    setOldTagsIcon(display: boolean, year: number) {
-        this.config.oldTagsIcon = { display: display, year: year }
-        this.localStorage.set('config', this.config)
+    setOldTagsIcon(display: boolean, year: number): void {
+        void this.updateConfig({ oldTagsIcon: { display, year } })
     }
 
     getDisplayFixmeIcon() {
-        return this.config.displayFixmeIcon
+        return this.config().displayFixmeIcon
     }
 
-    setDisplayFixmeIcon(display: boolean) {
-        this.config.displayFixmeIcon = display
-        this.localStorage.set('config', this.config)
+    setDisplayFixmeIcon(display: boolean): void {
+        void this.updateConfig({ displayFixmeIcon: display })
     }
 
     getAddSurveyDate() {
-        return this.config.addSurveyDate
+        return this.config().addSurveyDate
     }
 
-    setAddSurveyDate(add: boolean) {
-        this.config.addSurveyDate = add
-        this.localStorage.set('config', this.config)
+    setAddSurveyDate(add: boolean): void {
+        void this.updateConfig({ addSurveyDate: add })
     }
 
     getCheckedKey(): 'survey:date' | 'check_date' {
-        return this.config.checkedKey
+        return this.config().checkedKey
     }
 
-    setCheckedKey(key: 'survey:date' | 'check_date') {
-        this.config.checkedKey = key
-        this.localStorage.set('config', this.config)
+    setCheckedKey(key: 'survey:date' | 'check_date'): void {
+        void this.updateConfig({ checkedKey: key })
     }
 
     getDisplaySurveyCard(): 'never' | 'when_older' | 'always' {
-        return this.config.surveyCard.display
+        return this.config().surveyCard.display
     }
 
-    setDisplaySurveyCard(value: 'never' | 'when_older' | 'always') {
-        this.config.surveyCard.display = value
-        this.localStorage.set('config', this.config)
+    setDisplaySurveyCard(value: 'never' | 'when_older' | 'always'): void {
+        void this.updateConfig({
+            surveyCard: { ...this.config().surveyCard, display: value },
+        })
     }
 
     getSurveyCardYear(): number {
-        return this.config.surveyCard.year
+        return this.config().surveyCard.year
     }
 
-    setSurveyCardYear(value: number) {
-        this.config.surveyCard.year = value
-        this.localStorage.set('config', this.config)
+    setSurveyCardYear(value: number): void {
+        void this.updateConfig({
+            surveyCard: { ...this.config().surveyCard, year: value },
+        })
     }
 
     getIsDevServer() {
-        return this.config.isDevServer
+        return this.config().isDevServer
     }
 
-    setIsSelectableLine(isSelectableLine: boolean) {
+    setIsSelectableLine(isSelectableLine: boolean): void {
+        void this.updateConfig({ isSelectableLine })
+        this.applySelectableLine(isSelectableLine)
+    }
+
+    private applySelectableLine(isSelectableLine: boolean): void {
         const layers = ['way_line', 'way_line_changed'] // way_line_changed TODO: add properties...
-        this.config.isSelectableLine = isSelectableLine
-        this.localStorage.set('config', this.config)
         let newSelectableLayers = this.selecableLayers.filter(
             (l) => !layers.includes(l)
         )
@@ -511,10 +698,13 @@ export class ConfigService {
         this.selecableLayers = [...newSelectableLayers]
     }
 
-    setIsSelectablePolygon(isSelectablePolygon: boolean) {
+    setIsSelectablePolygon(isSelectablePolygon: boolean): void {
+        void this.updateConfig({ isSelectablePolygon })
+        this.applySelectablePolygon(isSelectablePolygon)
+    }
+
+    private applySelectablePolygon(isSelectablePolygon: boolean): void {
         const layers = ['way_fill', 'way_fill_changed'] //   TODO: add properties...
-        this.config.isSelectablePolygon = isSelectablePolygon
-        this.localStorage.set('config', this.config)
         let newSelectableLayers = this.selecableLayers.filter(
             (l) => !layers.includes(l)
         )
@@ -524,28 +714,81 @@ export class ConfigService {
         this.selecableLayers = [...newSelectableLayers]
     }
 
-    async setIsDevServer(isDevServer: boolean) {
-        this.config.isDevServer = isDevServer
-        await this.localStorage.set('config', this.config)
-        await this.localStorage.remove('geojson')
-        await this.localStorage.remove('geojsonBbox')
-        await this.localStorage.remove('user_info')
-        await this.localStorage.remove('geojsonChanged')
+    /**
+     * The OSM data of the server being left is set aside first (backed up,
+     * quarantine included, after the running commits): when it cannot be
+     * backed up, this rejects and nothing changes.
+     */
+    async switchOsmEnvironment(isDevServer: boolean): Promise<boolean> {
+        if (this.config().isDevServer === isDevServer) return isDevServer
+        await this.injector
+            .get(DataService)
+            .resetStoredOsmState({ includeQuarantine: true })
+        // Each server keeps its own changeset comment draft.
+        const commentKey = (dev: boolean) =>
+            `changeSetComment:${dev ? 'dev' : 'prod'}`
+        await this.localStorage.set(
+            commentKey(!isDevServer),
+            this.config().changeSetComment
+        )
+        const restoredComment = await this.localStorage.get<string>(
+            commentKey(isDevServer)
+        )
+        await this.updateConfig({
+            isDevServer,
+            changeSetComment:
+                typeof restoredComment === 'string' ? restoredComment : '',
+        })
+        this.userInfoState.set({ uid: '', display_name: '', connected: false })
+        this.changeset = {
+            id: '',
+            last_changeset_activity: 0,
+            created_at: 0,
+            comment: '',
+        }
+        await Promise.all(
+            [
+                'user_info',
+                'changeset',
+                'osmToken',
+                'osmToken:prod',
+                'osmToken:dev',
+                'osmOAuthTransaction:prod',
+                'osmOAuthTransaction:dev',
+            ].map((key) => this.localStorage.remove(key))
+        )
         return isDevServer
     }
 
-    setPasswordSaved(isSaved: boolean) {
-        this.config.passwordSaved = isSaved
-        this.localStorage.set('config', this.config)
+    setIsDevServer(isDevServer: boolean): Promise<boolean> {
+        return this.switchOsmEnvironment(isDevServer)
     }
 
-    setCenterWhenGpsIsReady(center: boolean) {
-        this.config.centerWhenGpsIsReady = center
-        this.localStorage.set('config', this.config)
+    setPasswordSaved(isSaved: boolean): void {
+        void this.updateConfig({ passwordSaved: isSaved })
     }
 
-    setLastView(lastView) {
-        this.config.lastView = lastView
-        this.localStorage.set('config', this.config)
+    setCenterWhenGpsIsReady(center: boolean): void {
+        void this.updateConfig({ centerWhenGpsIsReady: center })
+    }
+
+    setOpenObjectSheetAsPreview(preview: boolean): void {
+        void this.updateConfig({ openObjectSheetAsPreview: preview })
+    }
+
+    /** Only the view key is written, and only when the view changed. */
+    setLastView(lastView: Config['lastView']): void {
+        const current = this.lastView()
+        if (
+            current.lng === lastView.lng &&
+            current.lat === lastView.lat &&
+            current.zoom === lastView.zoom &&
+            current.bearing === lastView.bearing
+        ) {
+            return
+        }
+        const view = { ...lastView }
+        this.lastViewState.set(view)
+        void this.localStorage.set(LAST_VIEW_STORAGE_KEY, view)
     }
 }

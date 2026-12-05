@@ -1,0 +1,47 @@
+:host {
+    display: block;
+}
+
+.confirm-dialog {
+    max-width: 420px;
+    padding-top: 8px;
+}
+
+.confirm-dialog__icon {
+    display: grid;
+    width: 48px;
+    height: 48px;
+    margin: 12px 24px 0;
+    place-items: center;
+    border-radius: 16px;
+    color: var(--osmgo-blue);
+    background: var(--osmgo-blue-container);
+
+    &.is-destructive {
+        color: var(--osmgo-error);
+        background: var(--osmgo-error-container);
+    }
+}
+
+h2 {
+    padding-bottom: 4px;
+    font-weight: 680;
+}
+
+mat-dialog-content {
+    color: var(--osmgo-ink-muted);
+    line-height: 1.45;
+    white-space: pre-line;
+}
+
+mat-dialog-actions {
+    gap: 8px;
+    padding: 16px 24px 22px;
+}
+
+.danger-button {
+    --mat-button-filled-label-text-color: var(--osmgo-on-error);
+    --mat-button-filled-container-color: var(--osmgo-error);
+    color: var(--osmgo-on-error);
+    background: var(--osmgo-error);
+}

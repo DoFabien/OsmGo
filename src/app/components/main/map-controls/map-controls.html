@@ -1,0 +1,197 @@
+<div class="map-control map-control--menu">
+    <button
+        mat-icon-button
+        class="osmgo-map-button"
+        type="button"
+        data-testid="open-menu"
+        [matTooltip]="'MAIN.BUTTONS.MENU' | translate"
+        [attr.aria-label]="'MAIN.BUTTONS.MENU' | translate"
+        (click)="menuRequested.emit()"
+    >
+        <mat-icon fontSet="material-symbols-rounded" aria-hidden="true"
+            >menu</mat-icon
+        >
+        @if (newVersion()) {
+        <span class="update-indicator" aria-hidden="true"></span>
+        }
+    </button>
+</div>
+
+<div class="map-control map-control--compass">
+    <button
+        mat-icon-button
+        class="osmgo-map-button compass-button"
+        type="button"
+        data-testid="reset-north"
+        [class.is-following]="mapService.followsHeading()"
+        [attr.aria-pressed]="mapService.followsHeading()"
+        [matTooltip]="compassLabelKey() | translate"
+        [attr.aria-label]="compassLabelKey() | translate"
+        (click)="mapService.toggleCompass()"
+    >
+        <mat-icon
+            fontSet="material-symbols-rounded"
+            aria-hidden="true"
+            [style.transform]="'rotate(' + -mapService.bearing() + 'deg)'"
+            >navigation</mat-icon
+        >
+    </button>
+</div>
+
+@if ((dataService.changedFeatureCount() > 0 ||
+initService.uploadNeedsAttention()) && !mapService.markerMoving()) {
+<div class="map-control map-control--pending">
+    <button
+        mat-icon-button
+        class="osmgo-map-button osmgo-map-button--pending"
+        type="button"
+        data-testid="open-upload"
+        [matBadge]="dataService.changedFeatureCount() || '!'"
+        matBadgeColor="warn"
+        [matTooltip]="'MAIN.BUTTONS.UPLOAD' | translate"
+        [attr.aria-label]="'MAIN.BUTTONS.UPLOAD' | translate"
+        (click)="openUpload()"
+    >
+        <mat-icon fontSet="material-symbols-rounded" aria-hidden="true"
+            >cloud_upload</mat-icon
+        >
+    </button>
+</div>
+} @if (!mapUnavailable() && !mapService.markerMoving() &&
+!mapService.markerMoveMoving()) {
+<div class="map-action-dock map-action-dock--browse">
+    <button
+        mat-icon-button
+        class="dock-button basemap-button"
+        type="button"
+        data-testid="toggle-basemap"
+        [class.is-active]="mapService.isDisplaySatelliteBaseMap()"
+        [matTooltip]="
+            (mapService.isDisplaySatelliteBaseMap()
+                ? 'MAIN.BUTTONS.VIEW_STYLED_MAP'
+                : 'MAIN.BUTTONS.VIEW_AREAL_MAP'
+            ) | translate
+        "
+        [attr.aria-label]="
+            (mapService.isDisplaySatelliteBaseMap()
+                ? 'MAIN.BUTTONS.VIEW_STYLED_MAP'
+                : 'MAIN.BUTTONS.VIEW_AREAL_MAP'
+            ) | translate
+        "
+        (click)="toggleBasemap()"
+    >
+        <mat-icon fontSet="material-symbols-rounded" aria-hidden="true"
+            >layers</mat-icon
+        >
+    </button>
+
+    <button
+        mat-flat-button
+        class="refresh-button"
+        type="button"
+        data-testid="load-osm-data"
+        [disabled]="mapService.isBusy() || refreshBlockedByZoom()"
+        [disabledInteractive]="
+            refreshBlockedByZoom() && !mapService.isBusy()
+        "
+        [matTooltip]="
+            (refreshBlockedByZoom()
+                ? 'MAIN.BUTTONS.REFRESH_ZOOM_HINT'
+                : 'MAIN.BUTTONS.LOAD_DATA'
+            ) | translate
+        "
+        [attr.aria-label]="
+            (mapService.isBusy()
+                ? 'MAIN.BUTTONS.LOADING_DATA'
+                : 'MAIN.BUTTONS.REFRESH_DATA'
+            ) | translate
+        "
+        (click)="requestRefresh()"
+    >
+        <span class="refresh-button__content">
+            @if (mapService.isBusy()) {
+            <mat-spinner diameter="22"></mat-spinner>
+            } @else {
+            <mat-icon fontSet="material-symbols-rounded" aria-hidden="true"
+                >refresh</mat-icon
+            >
+            }
+            <span class="refresh-button__label">
+                {{ (mapService.isBusy() ? 'MAIN.BUTTONS.LOADING_DATA' :
+                'MAIN.BUTTONS.REFRESH_DATA' ) | translate }}
+            </span>
+        </span>
+    </button>
+
+    <button
+        mat-icon-button
+        class="dock-button geolocation-button"
+        type="button"
+        data-testid="center-on-gps"
+        [class.is-searching]="!locationService.gpsIsReady()"
+        [matTooltip]="'MAIN.BUTTONS.CENTER_GPS' | translate"
+        [attr.aria-label]="'MAIN.BUTTONS.CENTER_GPS' | translate"
+        (click)="centerOnMyPosition()"
+    >
+        <mat-icon fontSet="material-symbols-rounded" aria-hidden="true"
+            >my_location</mat-icon
+        >
+    </button>
+
+    <button
+        mat-fab
+        class="add-button"
+        type="button"
+        data-testid="add-poi"
+        [disabled]="mapService.loadingData()"
+        [matTooltip]="'MAIN.BUTTONS.ADD_NEW' | translate"
+        [attr.aria-label]="'MAIN.BUTTONS.ADD_NEW' | translate"
+        (click)="addRequested.emit()"
+    >
+        <mat-icon fontSet="material-symbols-rounded" aria-hidden="true"
+            >add</mat-icon
+        >
+    </button>
+</div>
+} @if (mapService.markerMoving() || mapService.markerMoveMoving()) {
+<div class="map-action-dock map-action-dock--confirm">
+    <button
+        mat-stroked-button
+        class="placement-button placement-button--cancel"
+        type="button"
+        [attr.data-testid]="
+            mapService.markerMoveMoving() ? 'cancel-marker-move' : null
+        "
+        (click)="
+            mapService.markerMoveMoving()
+                ? mapService.cancelNewPosition()
+                : mapService.cancelNewMarker()
+        "
+    >
+        <mat-icon fontSet="material-symbols-rounded" aria-hidden="true"
+            >close</mat-icon
+        >
+        {{ 'SHARED.CANCEL' | translate }}
+    </button>
+
+    <button
+        mat-flat-button
+        class="placement-button placement-button--confirm"
+        type="button"
+        [attr.data-testid]="
+            mapService.markerMoveMoving() ? 'confirm-marker-move' : 'confirm-add'
+        "
+        (click)="
+            mapService.markerMoveMoving()
+                ? mapService.openModalWithNewPosition()
+                : mapService.openModalOsm()
+        "
+    >
+        <mat-icon fontSet="material-symbols-rounded" aria-hidden="true"
+            >check</mat-icon
+        >
+        {{ (mapService.markerMoveMoving() ? 'MAIN.BUTTONS.MOVE_HERE' :
+        'MAIN.BUTTONS.PLACE_HERE' ) | translate }}
+    </button>
+</div>
+}

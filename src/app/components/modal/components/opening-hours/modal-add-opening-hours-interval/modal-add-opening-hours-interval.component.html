@@ -1,80 +1,287 @@
-<ion-header>
-    <ion-toolbar>
-        <ion-title>{{
-            'OPENINGHOURS.ADD_OPENING_HOURS' | translate
-        }}</ion-title>
-    </ion-toolbar>
-</ion-header>
-
-<ion-content class="ion-padding-vertical">
-    <div class="daysHeader">
-        <ion-badge
-            *ngFor="let day of days"
-            class="dayBadge"
-            [color]="day.selected ? 'primary' : 'light'"
-            (click)="toggleDay(day.index)"
-        >
-            {{ day.label | translate | charLimit: 3 }}
-        </ion-badge>
-    </div>
-
-    <div *ngIf="!dayIsSelected" class="alertSelectADay">
-        {{ 'OPENINGHOURS.SELECT_AT_LEAST_ONE_DAY' | translate }}
-    </div>
-
-    <ion-card *ngFor="let time of times; let index = index">
-        <div class="timeGrid">
-            <div class="timeBlock">
-                <h3>{{ 'OPENINGHOURS.START_TIME' | translate }}</h3>
-
-                <ion-datetime
-                    display-format="HH:mm"
-                    picker-format="HH:mm"
-                    presentation="time"
-                    minuteValues="0,5,10,15,20,25,30,35,40,45,50,55"
-                    [(ngModel)]="time.start"
-                ></ion-datetime>
-            </div>
-            <div class="timeBlock">
-                <h3>{{ 'OPENINGHOURS.END_TIME' | translate }}</h3>
-                <ion-datetime
-                    display-format="HH:mm"
-                    picker-format="HH:mm"
-                    presentation="time"
-                    minuteValues="0,5,10,15,20,25,30,35,40,45,50,55"
-                    [(ngModel)]="time.end"
-                ></ion-datetime>
-            </div>
+<main class="interval-dialog">
+    <header class="dialog-header">
+        <div>
+            <mat-icon fontSet="material-symbols-rounded">schedule</mat-icon>
+            <h2>{{ 'OPENINGHOURS.MANAGE_OPENING_HOURS' | translate }}</h2>
         </div>
-        <ion-button
-            color="danger"
-            (click)="removeInteval(index)"
-            fill="clear"
-            expand="full"
+        <button
+            mat-icon-button
+            type="button"
+            [attr.aria-label]="'SHARED.CLOSE' | translate"
+            (click)="cancel()"
         >
-            {{ 'OPENINGHOURS.DELETE_INTERVAL' | translate }}
-        </ion-button>
-    </ion-card>
+            <mat-icon fontSet="material-symbols-rounded">close</mat-icon>
+        </button>
+    </header>
 
-    <ion-button
-        color="success"
-        (click)="addNewInteval()"
-        expand="block"
-        class="addInterval"
-    >
-        {{ 'OPENINGHOURS.ADD_INTERVAL' | translate }}
-    </ion-button>
-</ion-content>
+    <section class="dialog-content">
+        @for (group of groups(); track group.id; let groupIndex = $index) {
+            <article class="schedule-group">
+                <div class="group-header">
+                    <h3>
+                        {{
+                            'OPENINGHOURS.SCHEDULE_GROUP'
+                                | translate: { number: groupIndex + 1 }
+                        }}
+                    </h3>
+                    @if (groups().length > 1) {
+                        <button
+                            mat-icon-button
+                            type="button"
+                            class="remove-group"
+                            [attr.aria-label]="
+                                'OPENINGHOURS.DELETE_SCHEDULE_GROUP' | translate
+                            "
+                            (click)="removeScheduleGroup(group.id)"
+                        >
+                            <mat-icon fontSet="material-symbols-rounded"
+                                >delete</mat-icon
+                            >
+                        </button>
+                    }
+                </div>
 
-<ion-footer id="footer">
-    <ion-button (click)="cancel()" fill="clear">
-        <ion-icon name="close" slot="start"></ion-icon>
-        {{ 'SHARED.CANCEL' | translate }}
-    </ion-button>
-    <div class="spacer"></div>
-    <ion-button
-        (click)="submit(times, days)"
-        [disabled]="!dayIsSelected || times.length == 0"
-        >Submit</ion-button
-    >
-</ion-footer>
+                <div class="days" role="group">
+                    @for (day of group.days; track day.index) {
+                        <button
+                            mat-button
+                            type="button"
+                            class="day-button"
+                            [class.day-button--selected]="day.selected"
+                            [attr.aria-pressed]="day.selected"
+                            [attr.aria-label]="day.label | translate"
+                            (click)="toggleDay(group.id, day.index)"
+                        >
+                            {{ shortDayLabels[day.index] }}
+                        </button>
+                    }
+                </div>
+
+                @switch (issueOf(groupIndex)) {
+                    @case ('noDay') {
+                        <p class="day-warning" role="alert">
+                            <mat-icon fontSet="material-symbols-rounded"
+                                >info</mat-icon
+                            >
+                            {{
+                                'OPENINGHOURS.SELECT_AT_LEAST_ONE_DAY'
+                                    | translate
+                            }}
+                        </p>
+                    }
+                    @case ('noRange') {
+                        <p class="day-warning" role="alert">
+                            <mat-icon fontSet="material-symbols-rounded"
+                                >info</mat-icon
+                            >
+                            {{ 'OPENINGHOURS.ERRORS.NO_RANGE' | translate }}
+                        </p>
+                    }
+                }
+
+                <div class="time-ranges">
+                    @for (
+                        time of group.times;
+                        track time.id;
+                        let timeIndex = $index
+                    ) {
+                        @let timeIssue = issueOf(groupIndex, timeIndex);
+                        <div class="time-card" [class.has-issue]="timeIssue">
+                            <div class="time-grid">
+                                <mat-form-field
+                                    appearance="outline"
+                                    subscriptSizing="dynamic"
+                                >
+                                    <mat-label>{{
+                                        'OPENINGHOURS.START_TIME' | translate
+                                    }}</mat-label>
+                                    <input
+                                        #startInput
+                                        matInput
+                                        required
+                                        type="time"
+                                        step="300"
+                                        [attr.aria-invalid]="
+                                            timeIssue ? true : null
+                                        "
+                                        [value]="time.start"
+                                        (input)="
+                                            updateTimeRange(
+                                                group.id,
+                                                time.id,
+                                                'start',
+                                                startInput.value
+                                            )
+                                        "
+                                        (change)="
+                                            updateTimeRange(
+                                                group.id,
+                                                time.id,
+                                                'start',
+                                                startInput.value
+                                            )
+                                        "
+                                    />
+                                </mat-form-field>
+                                <mat-form-field
+                                    appearance="outline"
+                                    subscriptSizing="dynamic"
+                                >
+                                    <mat-label>{{
+                                        'OPENINGHOURS.END_TIME' | translate
+                                    }}</mat-label>
+                                    <input
+                                        #endInput
+                                        matInput
+                                        [required]="time.end !== '24:00'"
+                                        type="time"
+                                        step="300"
+                                        [attr.aria-invalid]="
+                                            timeIssue ? true : null
+                                        "
+                                        [readOnly]="time.end === '24:00'"
+                                        [value]="
+                                            time.end === '24:00' ? '' : time.end
+                                        "
+                                        (input)="
+                                            updateTimeRange(
+                                                group.id,
+                                                time.id,
+                                                'end',
+                                                endInput.value
+                                            )
+                                        "
+                                        (change)="
+                                            updateTimeRange(
+                                                group.id,
+                                                time.id,
+                                                'end',
+                                                endInput.value
+                                            )
+                                        "
+                                    />
+                                    <button
+                                        mat-button
+                                        matSuffix
+                                        type="button"
+                                        class="midnight-action"
+                                        [class.is-active]="time.end === '24:00'"
+                                        [attr.aria-pressed]="
+                                            time.end === '24:00'
+                                        "
+                                        [attr.aria-label]="
+                                            ('OPENINGHOURS.END_TIME'
+                                                | translate) + ' 24:00'
+                                        "
+                                        (click)="
+                                            toggleEndAtMidnight(
+                                                group.id,
+                                                time.id
+                                            )
+                                        "
+                                    >
+                                        24:00
+                                    </button>
+                                </mat-form-field>
+                            </div>
+                            <button
+                                mat-icon-button
+                                type="button"
+                                class="remove-time"
+                                [attr.aria-label]="
+                                    'OPENINGHOURS.DELETE_INTERVAL' | translate
+                                "
+                                (click)="removeInterval(group.id, time.id)"
+                            >
+                                <mat-icon fontSet="material-symbols-rounded"
+                                    >delete</mat-icon
+                                >
+                            </button>
+                            @switch (timeIssue) {
+                                @case ('invalidTime') {
+                                    <p
+                                        class="time-message time-message--error"
+                                        role="alert"
+                                    >
+                                        {{
+                                            'OPENINGHOURS.ERRORS.INVALID_TIME'
+                                                | translate
+                                        }}
+                                    </p>
+                                }
+                                @case ('sameTime') {
+                                    <p
+                                        class="time-message time-message--error"
+                                        role="alert"
+                                    >
+                                        {{
+                                            'OPENINGHOURS.ERRORS.SAME_TIME'
+                                                | translate
+                                        }}
+                                    </p>
+                                }
+                                @case ('overlap') {
+                                    <p
+                                        class="time-message time-message--error"
+                                        role="alert"
+                                    >
+                                        {{
+                                            'OPENINGHOURS.ERRORS.OVERLAP'
+                                                | translate
+                                        }}
+                                    </p>
+                                }
+                                @default {
+                                    @if (endsNextDay(time)) {
+                                        <p class="time-message">
+                                            {{
+                                                'OPENINGHOURS.NEXT_DAY'
+                                                    | translate
+                                            }}
+                                        </p>
+                                    }
+                                }
+                            }
+                        </div>
+                    }
+                </div>
+
+                <button
+                    mat-stroked-button
+                    type="button"
+                    class="add-interval"
+                    (click)="addNewInterval(group.id)"
+                >
+                    <mat-icon fontSet="material-symbols-rounded">add</mat-icon>
+                    {{ 'OPENINGHOURS.ADD_INTERVAL' | translate }}
+                </button>
+            </article>
+        }
+
+        <button
+            mat-stroked-button
+            type="button"
+            class="add-group"
+            (click)="addScheduleGroup()"
+        >
+            <mat-icon fontSet="material-symbols-rounded">add</mat-icon>
+            {{ 'OPENINGHOURS.ADD_SCHEDULE_GROUP' | translate }}
+        </button>
+    </section>
+
+    <footer>
+        <button mat-button type="button" (click)="cancel()">
+            {{ 'SHARED.CANCEL' | translate }}
+        </button>
+        <button
+            mat-flat-button
+            type="button"
+            class="submit-button"
+            (click)="submit()"
+            [disabled]="!groupsAreValid()"
+        >
+            <mat-icon fontSet="material-symbols-rounded">check</mat-icon>
+            {{ 'OPENINGHOURS.SAVE_OPENING_HOURS' | translate }}
+        </button>
+    </footer>
+</main>

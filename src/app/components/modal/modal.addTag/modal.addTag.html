@@ -1,52 +1,84 @@
-<ion-header>
-    <div class="searchContainer">
-        <ion-input
-            [placeholder]="translate.instant('MODAL_SELECTED_ITEM.ADD_TAG_PLACEHOLDER')"
-            [(ngModel)]="searchFilter"
-        ></ion-input>
+<main class="add-tag-dialog">
+    <header>
+        <div>
+            <mat-icon fontSet="material-symbols-rounded">add_circle</mat-icon>
+            <h2>{{ 'MODAL_SELECTED_ITEM.ADD_A_TAG' | translate }}</h2>
+        </div>
+        <button
+            mat-icon-button
+            type="button"
+            [attr.aria-label]="'SHARED.CLOSE' | translate"
+            (click)="dismiss()"
+        >
+            <mat-icon fontSet="material-symbols-rounded">close</mat-icon>
+        </button>
+    </header>
+
+    <div class="add-tag-search">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-icon matPrefix fontSet="material-symbols-rounded"
+                >search</mat-icon
+            >
+            <input
+                #searchInput
+                matInput
+                type="search"
+                maxlength="255"
+                autocapitalize="off"
+                autocomplete="off"
+                [placeholder]="'MODAL_SELECTED_ITEM.ADD_TAG_PLACEHOLDER' | translate"
+                [value]="searchFilter()"
+                (input)="onSearchInput(searchInput.value)"
+            />
+        </mat-form-field>
     </div>
-</ion-header>
 
-<ion-content>
-    <ion-item-group *ngIf="searchFilter.length == 0">
-        <ion-item *ngFor="let field of moreFields | filterByList:usedList">
-            <ion-label (click)="select(field)">
-                <h3>{{ tagsService.presets[field].lbl[language] }}</h3>
-                <p>{{ field | toOsmTag }}</p>
-            </ion-label>
-        </ion-item>
-    </ion-item-group>
-
-    <ion-item-group *ngIf="searchFilter.length > 0">
-        <ion-item
-            *ngIf="!usedList.includes(nameToOsmKey(searchFilter)) && nameToOsmKey(searchFilter).length != 0"
+    <div class="add-tag-list">
+        @if (searchFilter().length === 0) { @for (field of fields() |
+        filterByList: usedList(); track field) {
+        <button class="tag-option" type="button" (click)="selectPreset(field)">
+            <span>
+                <strong>{{ label(tagsService.presets()[field]) }}</strong>
+                <small>{{ keyLabel(tagsService.presets()[field]) }}</small>
+            </span>
+            <mat-icon fontSet="material-symbols-rounded">add</mat-icon>
+        </button>
+        } } @else { @if (customKeyIsAvailable()) {
+        <button
+            class="tag-option tag-option--custom"
+            type="button"
+            (click)="selectCustomKey()"
         >
-            <ion-label (click)="select(searchFilter)">
-                <h3 *ngIf="tagsService.presets[nameToOsmKey(searchFilter)]">
-                    {{
-                    tagsService.presets[nameToOsmKey(searchFilter)].lbl[language]
-                    }}
-                </h3>
-                <p>{{ searchFilter | toOsmTag }}</p>
-            </ion-label>
-        </ion-item>
-
-        <ion-item
-            *ngFor="let preset of presets | filterPresetsByList:usedList | removeBrands | searchFor:searchFilter:language"
+            <span>
+                @if (customPreset(); as preset) {
+                <strong>{{ label(preset) }}</strong>
+                <small>{{ keyLabel(preset) }}</small>
+                } @else {
+                <small>{{ customKey() }}</small>
+                }
+            </span>
+            <mat-icon fontSet="material-symbols-rounded">add</mat-icon>
+        </button>
+        } @for ( preset of presets | filterPresetsByList: usedList() |
+        removeBrands | searchFor: searchFilter() : language; track preset._id )
+        {
+        <button
+            class="tag-option"
+            type="button"
+            (click)="selectPreset(preset._id)"
         >
-            <ion-label (click)="select(preset._id)">
-                <h3>{{ preset.lbl[language] }}</h3>
-                <p>{{ preset._id | toOsmTag}}</p>
-            </ion-label>
-        </ion-item>
-    </ion-item-group>
-</ion-content>
+            <span>
+                <strong>{{ label(preset) }}</strong>
+                <small>{{ keyLabel(preset) }}</small>
+            </span>
+            <mat-icon fontSet="material-symbols-rounded">add</mat-icon>
+        </button>
+        } }
+    </div>
 
-<ion-footer>
-    <div class="actions">
-        <ion-button tappable (click)="dismiss()" fill="clear">
-            <ion-icon name="close" slot="start"></ion-icon>
+    <footer>
+        <button mat-button type="button" (click)="dismiss()">
             {{ 'SHARED.CANCEL' | translate }}
-        </ion-button>
-    </div>
-</ion-footer>
+        </button>
+    </footer>
+</main>

@@ -1,4 +1,21 @@
 {
+  "uiLanguages": [
+    "ar",
+    "ca",
+    "cs",
+    "de",
+    "en",
+    "fr",
+    "id",
+    "it",
+    "ja",
+    "nl",
+    "pl",
+    "pt",
+    "ru",
+    "zh-CN",
+    "zh-TW"
+  ],
   "language": [
     {
       "code": "en",

@@ -1,8 +1,7 @@
-import pointOnFeature from '@turf/point-on-feature'
 import area from '@turf/area'
-import length from '@turf/length'
-import booleanPointInPolygon from '@turf/boolean-point-in-polygon'
 import bboxPolygon from '@turf/bbox-polygon'
+import length from '@turf/length'
+import pointOnFeature from '@turf/point-on-feature'
 
 import * as martinez from 'martinez-polygon-clipping'
 
@@ -10,33 +9,57 @@ const inside = (point, vs) => {
     // ray-casting algorithm based on
     // http://www.ecse.rpi.edu/Homepages/wrf/Research/Short_Notes/pnpoly.html
 
-    var x = point[0],
+    const x = point[0],
         y = point[1]
 
-    var inside = false
-    for (var i = 0, j = vs.length - 1; i < vs.length; j = i++) {
-        var xi = vs[i][0],
+    let isInside = false
+    for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) {
+        const xi = vs[i][0],
             yi = vs[i][1]
-        var xj = vs[j][0],
+        const xj = vs[j][0],
             yj = vs[j][1]
-        var intersect =
+        const intersect =
             yi > y != yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi
-        if (intersect) inside = !inside
+        if (intersect) isInside = !isInside
     }
-    return inside
+    return isInside
 }
 
-const wayToPoint = (feature) => {
+const osmElementId = (type, id) => {
+    const value = String(id)
+    return value.startsWith(`${type}/`) ? value : `${type}/${value}`
+}
+
+const normalizeRelationMembers = (members) => {
+    const values = Array.isArray(members) ? members : members ? [members] : []
+    return values
+        .filter(
+            (member) =>
+                member &&
+                ['node', 'way', 'relation'].includes(member.type) &&
+                member.ref !== undefined &&
+                member.ref !== null
+        )
+        .map((member) => ({
+            type: member.type,
+            ref: member.ref,
+            role: typeof member.role === 'string' ? member.role : '',
+        }))
+}
+
+export const wayToPoint = (feature) => {
     // /!\ mutable !
 
     if (feature.geometry.type !== 'Point') {
         // stock the original geometry in  feature.properties.way_geometry  .way_geometry
         feature.properties.way_geometry = { ...feature.geometry }
         switch (feature.geometry.type) {
-            case 'Polygon' || 'MultiPolygon':
+            case 'Polygon':
+            case 'MultiPolygon':
                 feature.properties['mesure'] = area(feature.geometry)
                 break
-            case 'LineString' || 'MultiLineString':
+            case 'LineString':
+            case 'MultiLineString':
                 // May be we can use CheapRuler
                 feature.properties['mesure'] = length(feature)
                 break
@@ -140,7 +163,7 @@ const isFilteredByKeys = (tags, keysFilter) => {
     if (!tags) return false
     const keys = Object.keys(tags)
 
-    for (let k of keys) {
+    for (const k of keys) {
         if (keysFilter.includes(k)) {
             return true
         }
@@ -148,156 +171,259 @@ const isFilteredByKeys = (tags, keysFilter) => {
     return false
 }
 
+// An empty value (amenity=) only stands for the object when no other primary
+// key has a value, as in TagsService.findPkey.
 const getPrimaryKeyOfObject = (feature, primaryKeys) => {
     const tags = feature.properties.tags
-    let kv = { key: '', value: '' }
-    for (let k in tags) {
-        if (primaryKeys.includes(k)) {
-            kv = { key: k, value: tags[k] }
-            return kv
+    let fallback = null
+    for (const key of primaryKeys) {
+        if (!Object.hasOwn(tags, key)) continue
+        if (tags[key] !== '') return { key, value: tags[key] }
+        fallback ??= { key, value: tags[key] }
+    }
+    return fallback
+}
+
+const tagConfigIndexCache = new WeakMap()
+
+const getTagConfigIndex = (presets) => {
+    const cached = tagConfigIndexCache.get(presets)
+    if (cached) return cached
+
+    const byId = new Map()
+    const order = new Map()
+    const byPair = new Map()
+    const signatures = new Map()
+    presets.forEach((variant, position) => {
+        byId.set(variant.id, variant)
+        order.set(variant, position)
+        signatures.set(
+            variant,
+            JSON.stringify(Object.entries(variant.tags).sort())
+        )
+        for (const [key, value] of Object.entries(variant.tags)) {
+            let values = byPair.get(key)
+            if (!values) {
+                values = new Map()
+                byPair.set(key, values)
+            }
+            const variants = values.get(String(value))
+            if (variants) {
+                variants.push(variant)
+            } else {
+                values.set(String(value), [variant])
+            }
+        }
+    })
+
+    const index = {
+        byId,
+        order,
+        byPair,
+        signatures,
+        inheritedById: new Map(),
+    }
+    tagConfigIndexCache.set(presets, index)
+    return index
+}
+
+const hasTag = (tags, key, value) =>
+    tags[key] !== undefined &&
+    tags[key] !== null &&
+    (value === '*' ? tags[key] !== '' : String(tags[key]) === String(value))
+
+// A deprecated category whose upgrade would change nothing (railway=platform
+// already written with public_transport=platform) no longer describes the
+// object.
+const isAlreadyUpgraded = (variant, tags) =>
+    Boolean(variant.deprecated && variant.replace) &&
+    Object.keys(variant.tags).every((key) =>
+        Object.hasOwn(variant.replace, key)
+    ) &&
+    Object.entries(variant.replace).every(([key, value]) =>
+        hasTag(tags, key, value)
+    )
+
+// Every exact tag counts 1, a "*" tag 0.5 and addTags that the object already
+// carries count as extra evidence. A category whose tags are not all present
+// on the object scores -1.
+const countMatches = (variant, tags) => {
+    let matches = 0
+    for (const [key, value] of Object.entries(variant.tags)) {
+        if (!hasTag(tags, key, value)) return -1
+        matches += value === '*' ? 0.5 : 1
+    }
+    if (variant.addTags) {
+        for (const [key, value] of Object.entries(variant.addTags)) {
+            if (
+                value !== '*' &&
+                !Object.hasOwn(variant.tags, key) &&
+                hasTag(tags, key, value)
+            ) {
+                matches += 1
+            }
         }
     }
-    return null
+    return isAlreadyUpgraded(variant, tags) ? -1 : matches
+}
+
+// Mirrors the iD preset score: the matches weighed by the matchScore of the
+// category (1 by default, 0.5 for a building).
+const rankVariant = (variant, matches, primaryKey, index) => ({
+    variant,
+    matches,
+    score: matches * (variant.matchScore ?? 1),
+    hasPrimaryKey: Object.hasOwn(variant.tags, primaryKey),
+    size: Object.keys(variant.tags).length,
+    searchable: variant.searchable !== false,
+    signature: index.signatures.get(variant),
+    position: index.order.get(variant),
+})
+
+// The best score wins, then the category of the object's primary key, the
+// category with the most tags and, between categories made of the same tags,
+// the one that iD offers in its search. The catalog order settles the rest.
+const isBetterRank = (candidate, best) =>
+    !best ||
+    candidate.score > best.score ||
+    (candidate.score === best.score &&
+        (candidate.hasPrimaryKey !== best.hasPrimaryKey
+            ? candidate.hasPrimaryKey
+            : candidate.size !== best.size
+              ? candidate.size > best.size
+              : candidate.searchable !== best.searchable &&
+                  candidate.signature === best.signature
+                ? candidate.searchable
+                : candidate.position < best.position))
+
+const findBestVariant = (tags, primaryKey, index) => {
+    const seen = new Set()
+    let best
+    for (const [key, value] of Object.entries(tags)) {
+        const values = index.byPair.get(key)
+        if (!values) continue
+        for (const variants of [values.get(String(value)), values.get('*')]) {
+            if (!variants) continue
+            for (const variant of variants) {
+                if (seen.has(variant)) continue
+                seen.add(variant)
+                const matches = countMatches(variant, tags)
+                if (matches < 0) continue
+                const candidate = rankVariant(
+                    variant,
+                    matches,
+                    primaryKey,
+                    index
+                )
+                if (isBetterRank(candidate, best)) best = candidate
+            }
+        }
+    }
+    return best
+}
+
+const getInheritedConfigs = (featureID, index) => {
+    const cached = index.inheritedById.get(featureID)
+    if (cached) return cached
+
+    const inherited = []
+    let separator = featureID.indexOf('/')
+    while (separator !== -1) {
+        const parent = index.byId.get(featureID.slice(0, separator))
+        if (parent) inherited.push(parent)
+        separator = featureID.indexOf('/', separator + 1)
+    }
+    const exact = index.byId.get(featureID)
+    if (exact) inherited.push(exact)
+    inherited.sort(
+        (left, right) => index.order.get(left) - index.order.get(right)
+    )
+    index.inheritedById.set(featureID, inherited)
+    return inherited
+}
+
+// A configId only survives while the tags of its category are still on the
+// object and no other category matches more of them; otherwise the object is
+// matched again, so an edited object does not keep the category it had before.
+// The iD weights only rank the categories that nobody chose (a road bridge
+// picked by the user stays one).
+const resolveVariant = (feature, presets) => {
+    const index = getTagConfigIndex(presets)
+    const tags = feature.properties.tags
+    const primaryTag = feature.properties.primaryTag
+    const best = findBestVariant(tags, primaryTag?.key ?? primaryTag?.k, index)
+    const current = feature.properties.configId
+        ? index.byId.get(feature.properties.configId)
+        : undefined
+    // a deprecated category is only kept while no other category fits
+    if (current && !(current.deprecated && best && !best.variant.deprecated)) {
+        const currentMatches = countMatches(current, tags)
+        if (currentMatches >= 0 && (!best || currentMatches >= best.matches)) {
+            return { variant: current, index }
+        }
+    }
+    return { variant: best?.variant, index }
+}
+
+const isBrandPreset = (presetId) => presetId.endsWith('#brand')
+
+const getUnknownTagConfig = (feature) => {
+    const k = feature.properties.primaryTag.k ? 'k' : 'key'
+    const v = feature.properties.primaryTag.k ? 'v' : 'value'
+
+    const unkownsId = `${feature.properties.primaryTag[k]}/${feature.properties.primaryTag[v]}`
+    const unkownsTagConfig = {
+        key: feature.properties.primaryTag[k],
+        icon: 'wiki-question',
+        markerColor: '#000000',
+        lbl: {
+            en: `${feature.properties.primaryTag[k]} = ${feature.properties.primaryTag[v]}`,
+        },
+        presets: [],
+        geometry: [],
+        tags: {},
+        id: unkownsId,
+        unknowTags: true,
+    }
+    unkownsTagConfig['tags'][feature.properties.primaryTag[k]] =
+        feature.properties.primaryTag[v]
+    return unkownsTagConfig
 }
 
 export function getConfigTag(feature, presets) {
-    const featureID = feature.properties.configId
-    const featurePrimaryTag = `${feature.properties.primaryTag.key}/${feature.properties.primaryTag.value}`
-    const featureTags = feature.properties.tags
-    let mostMaches = 0
+    const { variant, index } = resolveVariant(feature, presets)
+    if (!variant) return getUnknownTagConfig(feature)
 
-    let match = { exact: undefined, presets: [], moreFields: [] }
-    for (let variant of presets) {
-        const presetID = variant.id
-        if (featureID) {
-            // Save presets and moreFields from parent IDs
-            if (featureID.includes(presetID)) {
-                if (variant.presets)
-                    match.presets = [...match.presets, ...variant.presets]
-                if (variant.moreFields)
-                    match.moreFields = [
-                        ...match.moreFields,
-                        ...variant.moreFields,
-                    ]
-            }
-            if (featureID == presetID) {
-                match.exact = variant
-            }
-        } else {
-            if (!presetID.includes(featurePrimaryTag)) continue
-            let matches = 0
-            for (let key in variant.tags) {
-                if (
-                    !featureTags[key] ||
-                    featureTags[key] !== variant.tags[key]
-                ) {
-                    continue
-                } else {
-                    matches++
-                }
-            }
-            if (matches == Object.keys(variant.tags).length) {
-                if (variant.presets)
-                    match.presets = [...match.presets, ...variant.presets]
-                if (variant.moreFields)
-                    match.moreFields = [
-                        ...match.moreFields,
-                        ...variant.moreFields,
-                    ]
-                if (matches > mostMaches) {
-                    match.exact = variant
-                    mostMaches = matches
-                }
-            }
-        }
-    }
-
-    if (match.exact) {
-        let result = JSON.parse(JSON.stringify(match.exact)) // DeepCopy
-        // Add presets and moreFields from parent IDs
-        result.presets = match.presets
-        result.moreFields = match.moreFields
-        return result
-    } else {
-        // oops...
-        const k = feature.properties.primaryTag.k ? 'k' : 'key'
-        const v = feature.properties.primaryTag.k ? 'v' : 'value'
-
-        const unkownsId = `${feature.properties.primaryTag[k]}/${feature.properties.primaryTag[v]}`
-        const unkownsTagConfig = {
-            key: feature.properties.primaryTag[k],
-            icon: 'wiki-question',
-            markerColor: '#000000',
-            lbl: {
-                en: `${feature.properties.primaryTag[k]} = ${feature.properties.primaryTag[v]}`,
-            },
-            presets: [],
-            geometry: [],
-            tags: {},
-            id: unkownsId,
-            unknowTags: true,
-        }
-        unkownsTagConfig['tags'][feature.properties.primaryTag[k]] =
-            feature.properties.primaryTag[v]
-        return unkownsTagConfig
-    }
+    const inherited = getInheritedConfigs(variant.id, index)
+    const result = structuredClone(variant)
+    // Presets and moreFields come from the slash-delimited parent IDs. The
+    // brands of a more specific category (burger) replace those of its
+    // parent (fast food) instead of adding a second brand field.
+    const hasOwnBrands = (variant.presets ?? []).some(isBrandPreset)
+    result.presets = [
+        ...new Set(
+            inherited.flatMap((config) =>
+                (config.presets ?? []).filter(
+                    (presetId) =>
+                        config === variant ||
+                        !hasOwnBrands ||
+                        !isBrandPreset(presetId)
+                )
+            )
+        ),
+    ]
+    result.moreFields = [
+        ...new Set(inherited.flatMap((config) => config.moreFields ?? [])),
+    ]
+    return result
 }
-
-/*
-export function getConfigTag(feature, tagsConfig) {
-    // TODO : This should be optimized
-    const featureTags = feature.properties.tags
-    let match = { conf: undefined, matchProps: 0 }
-    for (let variant of tagsConfig) {
-        const firstKeyTag = Object.keys(variant.tags)[0] // we must have the first key of tag config
-        let nb = 0
-        for (let vk in variant.tags) {
-            if (
-                !featureTags[vk] ||
-                featureTags[vk] !== variant.tags[vk] ||
-                !featureTags[firstKeyTag]
-            ) {
-                nb = 0
-                continue
-            } else {
-                nb++
-            }
-        }
-        if (nb > match.matchProps) {
-            match = { conf: variant, matchProps: nb }
-        }
-    }
-    if (match.conf) {
-        return match.conf
-    } else {
-        // oops...
-        const k = feature.properties.primaryTag.k ? 'k' : 'key'
-        const v = feature.properties.primaryTag.k ? 'v' : 'value'
-
-        const unkownsId = `${feature.properties.primaryTag[k]}/${feature.properties.primaryTag[v]}`
-        const unkownsTagConfig = {
-            key: feature.properties.primaryTag[k],
-            icon: 'wiki-question',
-            markerColor: '#000000',
-            lbl: {
-                en: `${feature.properties.primaryTag[k]} = ${feature.properties.primaryTag[v]}`,
-            },
-            presets: [],
-            geometry: [],
-            tags: {},
-            id: unkownsId,
-            unknowTags: true,
-        }
-        unkownsTagConfig['tags'][feature.properties.primaryTag[k]] =
-            feature.properties.primaryTag[v]
-        return unkownsTagConfig
-    }
-}
-*/
 
 export function addAttributesToFeature(feature) {
     // /!\ mutable !
     // add properties values
+    delete feature.properties['_name']
+    delete feature.properties.fixme
+    delete feature.properties.time
     if (feature.properties.tags.name) {
         feature.properties['_name'] = feature.properties.tags.name
     } else if (feature.properties.tags.ref) {
@@ -317,7 +443,10 @@ export function addAttributesToFeature(feature) {
 export function setIconStyle(feature, tagsConfig) {
     // /!\ mutable
 
-    let configMarker = getConfigTag(feature, tagsConfig)
+    const configMarker =
+        resolveVariant(feature, tagsConfig).variant ??
+        getUnknownTagConfig(feature)
+    delete feature.properties.unknowTags
 
     let markerShape
     if (feature.properties.type === 'node') {
@@ -362,72 +491,104 @@ const getMergedGeojsonGeojsonChanged = (geojson, geojsonChanged) => {
     if (!geojsonChanged) {
         return geojson
     }
-    // stock les id dans un array
-    let changedIds = []
-    for (let i = 0; i < geojsonChanged.features.length; i++) {
-        changedIds.push(geojsonChanged.features[i].id)
+    const changedIds = new Set(
+        geojsonChanged.features.map((feature) => feature.id)
+    )
+    return {
+        ...geojson,
+        features: geojson.features.filter(
+            (feature) => !changedIds.has(feature.id)
+        ),
     }
-    //DELETE from GEOJSON
-    for (let i = geojson.features.length - 1; i >= 0; i--) {
-        if (changedIds.includes(geojson.features[i].id)) {
-            geojson.features.splice(i, 1)
-        }
-    }
-    return { ...geojson }
 }
 
-const mergeOldNewGeojsonData = (
+const bboxBounds = (bboxFeature) => {
+    const ring = bboxFeature.geometry.coordinates[0]
+    const longitudes = ring.map((coordinate) => coordinate[0])
+    const latitudes = ring.map((coordinate) => coordinate[1])
+    return [
+        Math.min(...longitudes),
+        Math.min(...latitudes),
+        Math.max(...longitudes),
+        Math.max(...latitudes),
+    ]
+}
+
+const someCoordinate = (geometry, predicate) => {
+    switch (geometry?.type) {
+        case 'Point':
+            return predicate(geometry.coordinates)
+        case 'LineString':
+        case 'MultiPoint':
+            return geometry.coordinates.some(predicate)
+        case 'Polygon':
+        case 'MultiLineString':
+            return geometry.coordinates.some((line) => line.some(predicate))
+        case 'MultiPolygon':
+            return geometry.coordinates.some((polygon) =>
+                polygon.some((ring) => ring.some(predicate))
+            )
+        case 'GeometryCollection':
+            return geometry.geometries.some((member) =>
+                someCoordinate(member, predicate)
+            )
+        default:
+            return false
+    }
+}
+
+// The OSM map call returns every node of the area and every way or relation
+// that uses one of them. A cached object that is missing from the answer is
+// only proven deleted when one of its own nodes lies in the area: its
+// representative point alone (a large park, a relation spanning the area)
+// says nothing, because the object can simply be outside of the answer.
+const isProvenAbsent = (feature, [west, south, east, north]) => {
+    const isInside = ([longitude, latitude]) =>
+        longitude >= west &&
+        longitude <= east &&
+        latitude >= south &&
+        latitude <= north
+    return someCoordinate(
+        feature.properties?.way_geometry ?? feature.geometry,
+        isInside
+    )
+}
+
+export const mergeOldNewGeojsonData = (
     oldGeojson,
     newGeojson,
     newFeatureBbox,
-    geojsonChanged
+    geojsonChanged,
+    retainedIds
 ) => {
-    let oldFeatures = oldGeojson.features
-    let newFeatures = newGeojson.features
+    const oldFeatures = oldGeojson.features ?? []
+    const byId = new Map(oldFeatures.map((feature) => [feature.id, feature]))
+    const bounds = bboxBounds(newFeatureBbox)
+    const idsInsideBbox = new Set(
+        oldFeatures
+            .filter(
+                (feature) =>
+                    !retainedIds?.has(feature.id) &&
+                    isProvenAbsent(feature, bounds)
+            )
+            .map((feature) => feature.id)
+    )
 
-    if (!oldFeatures || oldFeatures.length == 0) {
-        return newGeojson
+    for (const feature of newGeojson.features ?? []) {
+        byId.set(feature.id, feature)
+        idsInsideBbox.delete(feature.id)
+    }
+    for (const deletedId of idsInsideBbox) {
+        byId.delete(deletedId)
     }
 
-    //  le cas où une feature a été supprimé entre temps, on doit la supprimer de nos données:
-    let id_features_deleted = []
-    for (let i = 0; i < oldFeatures.length; i++) {
-        // si la feature est dans la BBOX, on la push pour la supprimer
-        if (booleanPointInPolygon(oldFeatures[i], newFeatureBbox)) {
-            id_features_deleted.push(oldFeatures[i].id)
-        }
-    }
-    for (let i = 0; i < newFeatures.length; i++) {
-        let feature_id = newFeatures[i].id
-
-        for (let j = 0; j < oldFeatures.length; j++) {
-            if (feature_id == oldFeatures[j].id) {
-                //la feature existe déjà dans nos données, on la remplace
-                oldFeatures[j] = newFeatures[i]
-                id_features_deleted.splice(
-                    id_features_deleted.indexOf(feature_id),
-                    1
-                ) //la feature existe toujours, on la supprime du tableau
-                break
-            }
-            if (j == oldFeatures.length - 1) {
-                //la feature n'existe pas, on l'ajoute
-                oldFeatures.push(newFeatures[i])
-            }
-        }
-    }
-    //parcours les features qui ont été supprimées pour les supprimer de nos données.
-    for (let i = 0; i < id_features_deleted.length; i++) {
-        let id_to_delete = id_features_deleted[i]
-        for (let j = 0; j < oldFeatures.length; j++) {
-            if (oldFeatures[j].id == id_to_delete) {
-                oldFeatures.splice(j, 1)
-                break
-            }
-        }
-    }
-
-    return getMergedGeojsonGeojsonChanged(oldGeojson, geojsonChanged)
+    return getMergedGeojsonGeojsonChanged(
+        {
+            ...oldGeojson,
+            features: [...byId.values()],
+        },
+        geojsonChanged
+    )
 }
 
 const mergeBounds = (newBboxFeature, oldBboxFeature) => {
@@ -439,7 +600,7 @@ const mergeBounds = (newBboxFeature, oldBboxFeature) => {
             oldBboxFeature.geometry.coordinates,
             newBboxFeature.geometry.coordinates
         )
-        let mergedFeature = {
+        const mergedFeature = {
             type: 'Feature',
             properties: {},
             geometry: {
@@ -449,6 +610,100 @@ const mergeBounds = (newBboxFeature, oldBboxFeature) => {
         }
         return { type: 'FeatureCollection', features: [mergedFeature] }
     }
+}
+
+// A larger relation (a forest, a lake shore) would make the follow-up
+// request heavy for one object.
+const MAX_SUPPLEMENTED_RELATION_MEMBERS = 500
+
+const isRingRole = (role) => role === '' || role === 'outer' || role === 'inner'
+
+// A wood or a lake is huge and seldom edited here: completing it would add
+// seconds to the download for one shape.
+const LARGE_SURFACES = {
+    natural: [
+        'bare_rock',
+        'beach',
+        'glacier',
+        'grassland',
+        'heath',
+        'sand',
+        'scree',
+        'scrub',
+        'shingle',
+        'water',
+        'wetland',
+        'wood',
+    ],
+    waterway: ['riverbank'],
+    leisure: ['nature_reserve'],
+}
+
+const isLargeSurface = (tags, primaryKeys) => {
+    const primaryTag = getPrimaryKeyOfObject(
+        { properties: { tags } },
+        primaryKeys ?? Object.keys(tags)
+    )
+    return Boolean(
+        primaryTag &&
+            LARGE_SURFACES[primaryTag.key]?.includes(String(primaryTag.value))
+    )
+}
+
+// The map call only returns the ways that touch the area: a multipolygon that
+// crosses its edge misses some of its rings and cannot be drawn. Its full
+// version (`relation/{id}/full`) can then be given as supplemental elements.
+export const findIncompleteMultipolygons = (osmData, options = {}) => {
+    const osm = typeof osmData == 'string' ? JSON.parse(osmData) : osmData
+    const limit = Number.isInteger(options.limit) ? options.limit : 20
+    const keysFilter = options.primaryKeys ?? null
+    const elements = Array.isArray(osm?.elements) ? osm.elements : []
+    const present = new Set(
+        elements.map((element) => osmElementId(element.type, element.id))
+    )
+    const ids = []
+    for (const element of elements) {
+        if (ids.length >= limit) break
+        if (
+            element.type !== 'relation' ||
+            element.tags?.type !== 'multipolygon' ||
+            !isFilteredByKeys(element.tags, keysFilter) ||
+            isLargeSurface(element.tags, keysFilter)
+        ) {
+            continue
+        }
+        const members = normalizeRelationMembers(element.members)
+        if (members.length > MAX_SUPPLEMENTED_RELATION_MEMBERS) continue
+        const isIncomplete = members.some(
+            (member) =>
+                member.type !== 'node' &&
+                isRingRole(member.role) &&
+                !present.has(osmElementId(member.type, member.ref))
+        )
+        if (isIncomplete) ids.push(element.id)
+    }
+    return ids
+}
+
+// Elements that only complete the geometry of a relation of the answer: they
+// lie outside of the area, so they are never part of the result themselves.
+const collectSupplementalElements = (answerElements, supplementalElements) => {
+    if (!Array.isArray(supplementalElements)) return []
+    const seen = new Set(
+        answerElements.map((element) => osmElementId(element.type, element.id))
+    )
+    const typeOrder = { node: 0, way: 1, relation: 2 }
+    const supplement = []
+    for (const element of supplementalElements) {
+        if (!element || !(element.type in typeOrder)) continue
+        const id = osmElementId(element.type, element.id)
+        if (seen.has(id)) continue
+        seen.add(id)
+        supplement.push(element)
+    }
+    return supplement.sort(
+        (first, second) => typeOrder[first.type] - typeOrder[second.type]
+    )
 }
 
 export const convert = (osmData, options) => {
@@ -473,47 +728,94 @@ export const convert = (osmData, options) => {
     ]
 
     const getWayGeometry = (ndRefs, _features) => {
+        if (!Array.isArray(ndRefs) || ndRefs.length < 2) return null
         const firstNodeId = ndRefs[0]
         const lastNodeId = ndRefs[ndRefs.length - 1]
         const typeGeom = firstNodeId == lastNodeId ? 'Polygon' : 'LineString'
 
-        let coordinates = []
+        const coordinates = []
         for (let i = 0; i < ndRefs.length; i++) {
             const ndId = `node/${ndRefs[i]}`
             if (_features[ndId]) {
                 coordinates.push(_features[ndId].geometry.coordinates)
             } else {
-                // 'TAINDED!'
+                return null
             }
         }
         if (typeGeom == 'LineString') {
-            return { type: 'LineString', coordinates: coordinates }
+            return coordinates.length >= 2
+                ? { type: 'LineString', coordinates: coordinates }
+                : null
         } else if (typeGeom == 'Polygon') {
-            return { type: 'Polygon', coordinates: [coordinates] }
+            return coordinates.length >= 4
+                ? { type: 'Polygon', coordinates: [coordinates] }
+                : null
         }
     }
 
     const getMultiPolygon = (_rel, _features) => {
         const rel = { ..._rel }
-        let members = Array.isArray(rel.members) ? rel.members : [rel.members]
+        const members = []
         rel['tainted'] = false
-        for (let i = 0; i < members.length; i++) {
-            let member = members[i]
-            const memberId = `${member.type}/${member.ref}`
+        for (const roleMember of normalizeRelationMembers(rel.members)) {
+            // Node members (label, admin_centre...) never draw a ring, and an
+            // empty role is read as outer like the OSM tools do.
+            if (roleMember.type === 'node') continue
+            const role = roleMember.role === '' ? 'outer' : roleMember.role
+            if (role !== 'outer' && role !== 'inner') continue
+            const member = { ...roleMember, role }
+            const memberId = osmElementId(member.type, member.ref)
+            const geometry = _features[memberId]?.geometry
 
-            if (_features[memberId]) {
-                let g = _features[memberId].geometry
-                let ring
-                if (g.type === 'LineString') {
-                    member['typeGeom'] = 'LineString'
-                    ring = [...g.coordinates]
-                } else if (g.type === 'Polygon') {
-                    member['typeGeom'] = 'Polygon'
-                    ring = [...g.coordinates[0]]
+            if (!geometry) {
+                rel['tainted'] = true
+                continue
+            }
+            if (geometry.type === 'LineString') {
+                members.push({
+                    ...member,
+                    typeGeom: 'LineString',
+                    ring: [...geometry.coordinates],
+                })
+            } else if (geometry.type === 'MultiLineString') {
+                members.push(
+                    ...geometry.coordinates.map((ring) => ({
+                        ...member,
+                        typeGeom: 'LineString',
+                        ring: [...ring],
+                    }))
+                )
+            } else if (geometry.type === 'Polygon') {
+                members.push({
+                    ...member,
+                    typeGeom: 'Polygon',
+                    ring: [...geometry.coordinates[0]],
+                })
+                members.push(
+                    ...geometry.coordinates.slice(1).map((ring) => ({
+                        ...member,
+                        role: 'inner',
+                        typeGeom: 'Polygon',
+                        ring: [...ring],
+                    }))
+                )
+            } else if (geometry.type === 'MultiPolygon') {
+                for (const polygon of geometry.coordinates) {
+                    members.push({
+                        ...member,
+                        typeGeom: 'Polygon',
+                        ring: [...polygon[0]],
+                    })
+                    members.push(
+                        ...polygon.slice(1).map((ring) => ({
+                            ...member,
+                            role: 'inner',
+                            typeGeom: 'Polygon',
+                            ring: [...ring],
+                        }))
+                    )
                 }
-                member['ring'] = ring
             } else {
-                member['ring'] = null
                 rel['tainted'] = true
             }
         }
@@ -522,9 +824,6 @@ export const convert = (osmData, options) => {
             return null
         }
 
-        if (!Array.isArray(members)) {
-            members = [members]
-        }
         const outersPolygons = members.filter(
             (m) => m.role === 'outer' && m.typeGeom === 'Polygon' && m.ring
         )
@@ -547,7 +846,8 @@ export const convert = (osmData, options) => {
             const chainedRings = chainLinestringToPolygonRigs(
                 outersLineString.map((l) => l.ring)
             )
-            for (let r of chainedRings) {
+            if (!chainedRings) return null
+            for (const r of chainedRings) {
                 outersPolygons.push({
                     type: 'way',
                     ref: '',
@@ -562,7 +862,8 @@ export const convert = (osmData, options) => {
             const chainedRings = chainLinestringToPolygonRigs(
                 innersLineString.map((l) => l.ring)
             )
-            for (let r of chainedRings) {
+            if (!chainedRings) return null
+            for (const r of chainedRings) {
                 innersPolygons.push({
                     type: 'way',
                     ref: '',
@@ -577,7 +878,10 @@ export const convert = (osmData, options) => {
             // simple case ; 1 outer n inner
             const ring = [outersPolygons[0].ring]
 
-            for (let innerPoly of innersPolygons) {
+            for (const innerPoly of innersPolygons) {
+                if (!inside(innerPoly.ring[0], outersPolygons[0].ring)) {
+                    return null
+                }
                 ring.push(innerPoly.ring)
             }
             return { type: 'Polygon', coordinates: ring }
@@ -585,95 +889,97 @@ export const convert = (osmData, options) => {
             // > 1 outter rig => multipolygon
             const rings = outersPolygons.map((p) => [p.ring])
 
-            for (let innerPoly of innersPolygons) {
+            for (const innerPoly of innersPolygons) {
+                let assigned = false
                 for (let i = 0; i < rings.length; i++) {
-                    let outRing = rings[i][0]
+                    const outRing = rings[i][0]
                     const innerPolyFirstCoords = innerPoly.ring[0]
                     if (inside(innerPolyFirstCoords, outRing)) {
                         // test if the first coords of inner is in polygon
                         rings[i].push(innerPoly.ring)
+                        assigned = true
                     }
                 }
+                if (!assigned) return null
             }
             return { type: 'MultiPolygon', coordinates: rings }
         }
     }
 
     const chainLinestringToPolygonRigs = (rings) => {
-        let resultRings = []
-        let currentRing = rings[0].slice()
-        rings.splice(0, 1)
-        let crStart = currentRing[0].toString()
-        let crEnd = currentRing[currentRing.length - 1].toString()
-        let i = 0
-        while (rings.length != 0 && i < rings.length) {
-            if (rings[i][0].toString() == crEnd) {
-                // delete the first coord of rig ant merge to result
-                rings[i].splice(0, 1)
-                currentRing = [...currentRing, ...rings[i]]
-                rings.splice(i, 1)
+        if (!Array.isArray(rings) || rings.length === 0) return null
+        const pending = rings.map((ring) =>
+            ring.map((coordinate) => [...coordinate])
+        )
+        const resultRings = []
+        const sameCoordinate = (first, second) =>
+            first?.[0] === second?.[0] && first?.[1] === second?.[1]
 
-                crStart = currentRing[0].toString()
-                crEnd = currentRing[currentRing.length - 1].toString()
-
-                i = 0
-            } else if (rings[i][rings[i].length - 1].toString() == crStart) {
-                // 'End ->Start'
-                // delete the last coord of rig ant merge to result
-                rings[i].splice(rings[i].length - 1, 1)
-                currentRing = [...rings[i], ...currentRing]
-                rings.splice(i, 1)
-
-                crStart = currentRing[0].toString()
-                crEnd = currentRing[currentRing.length - 1].toString()
-
-                i = 0
-            } else if (rings[i][0].toString() == crStart) {
-                // console.log('Start ->Start', i)
-                rings[i].splice(0, 1)
-                currentRing = [...rings[i].reverse(), ...currentRing]
-                rings.splice(i, 1)
-
-                crStart = currentRing[0].toString()
-                crEnd = currentRing[currentRing.length - 1].toString()
-                i = 0
-            } else if (rings[i][rings[i].length - 1].toString() == crEnd) {
-                // console.log('End -> End', i)
-                rings[i].splice(rings[i].length - 1, 1)
-                currentRing = [...currentRing, ...rings[i].reverse()]
-                rings.splice(i, 1)
-
-                crStart = currentRing[0].toString()
-                crEnd = currentRing[currentRing.length - 1].toString()
-                i = 0
-            } else {
-                i++
-            }
-
-            if (crStart == crEnd) {
-                // we have a polygon ring !
-                resultRings.push(currentRing)
-                if (rings.length > 0) {
-                    currentRing = rings[0].slice()
-                    rings.splice(0, 1)
-                    crStart = currentRing[0].toString()
-                    crEnd = currentRing[currentRing.length - 1].toString()
-                    i = 0
+        while (pending.length > 0) {
+            const currentRing = pending.shift()
+            if (!currentRing || currentRing.length < 2) return null
+            while (
+                !sameCoordinate(
+                    currentRing[0],
+                    currentRing[currentRing.length - 1]
+                )
+            ) {
+                const start = currentRing[0]
+                const end = currentRing[currentRing.length - 1]
+                const matchingIndex = pending.findIndex((candidate) => {
+                    const candidateStart = candidate[0]
+                    const candidateEnd = candidate[candidate.length - 1]
+                    return (
+                        sameCoordinate(candidateStart, end) ||
+                        sameCoordinate(candidateEnd, end) ||
+                        sameCoordinate(candidateEnd, start) ||
+                        sameCoordinate(candidateStart, start)
+                    )
+                })
+                if (matchingIndex < 0) return null
+                let candidate = pending.splice(matchingIndex, 1)[0]
+                const candidateStart = candidate[0]
+                const candidateEnd = candidate[candidate.length - 1]
+                if (sameCoordinate(candidateStart, end)) {
+                    currentRing.push(...candidate.slice(1))
+                } else if (sameCoordinate(candidateEnd, end)) {
+                    candidate = candidate.reverse()
+                    currentRing.push(...candidate.slice(1))
+                } else if (sameCoordinate(candidateEnd, start)) {
+                    currentRing.unshift(...candidate.slice(0, -1))
+                } else {
+                    candidate = candidate.reverse()
+                    currentRing.unshift(...candidate.slice(0, -1))
                 }
             }
+            if (currentRing.length < 4) return null
+            resultRings.push(currentRing)
         }
         return resultRings
     }
 
+    const polygonGeometryToLines = (geometry) => {
+        if (geometry.type === 'Polygon') {
+            return geometry.coordinates.length === 1
+                ? { type: 'LineString', coordinates: geometry.coordinates[0] }
+                : { type: 'MultiLineString', coordinates: geometry.coordinates }
+        }
+        return {
+            type: 'MultiLineString',
+            coordinates: geometry.coordinates.flatMap((polygon) => polygon),
+        }
+    }
+
     const extractOsmGoData = (_features, tagConfig, primaryKeys) => {
         const featuresResult = []
-        for (let idObject in _features) {
+        for (const idObject in _features) {
+            if (supplementalIds.has(idObject)) continue
             const f = _features[idObject]
 
             if (f.properties.type == 'node') {
                 if (f.geometry && f.properties.tags) {
                     if (tagConfig) {
-                        let primaryTag = getPrimaryKeyOfObject(f, primaryKeys)
+                        const primaryTag = getPrimaryKeyOfObject(f, primaryKeys)
                         if (primaryTag) {
                             f.properties['primaryTag'] = primaryTag
                             setIconStyle(f, tagConfig)
@@ -692,16 +998,12 @@ export const convert = (osmData, options) => {
                         f.geometry.type == 'MultiPolygon'
                     ) {
                         if (!wayIsRealyPolygon(f.properties.tags)) {
-                            f.geometry.coordinates = f.geometry.coordinates[0]
-                            f.geometry.type =
-                                f.geometry.type == 'Polygon'
-                                    ? 'LineString'
-                                    : 'MultiLineString'
+                            f.geometry = polygonGeometryToLines(f.geometry)
                         }
                     }
                     wayToPoint(f)
                     if (tagConfig) {
-                        let primaryTag = getPrimaryKeyOfObject(f, primaryKeys)
+                        const primaryTag = getPrimaryKeyOfObject(f, primaryKeys)
                         if (primaryTag) {
                             f.properties['primaryTag'] = primaryTag
                             setIconStyle(f, tagConfig)
@@ -718,22 +1020,10 @@ export const convert = (osmData, options) => {
                     f.properties.tags &&
                     isFilteredByKeys(f.properties.tags, keysFilter)
                 ) {
-                    // transform geom
-                    if (
-                        f.geometry.type == 'Polygon' ||
-                        f.geometry.type == 'MultiPolygon'
-                    ) {
-                        if (!wayIsRealyPolygon(f.properties.tags)) {
-                            f.geometry.coordinates = f.geometry.coordinates[0]
-                            f.geometry.type =
-                                f.geometry.type == 'Polygon'
-                                    ? 'LineString'
-                                    : 'MultiLineString'
-                        }
-                    }
+                    // a multipolygon relation is an area whatever its tags are
                     wayToPoint(f)
                     if (tagConfig) {
-                        let primaryTag = getPrimaryKeyOfObject(f, primaryKeys)
+                        const primaryTag = getPrimaryKeyOfObject(f, primaryKeys)
 
                         if (primaryTag) {
                             f.properties['primaryTag'] = primaryTag
@@ -753,12 +1043,26 @@ export const convert = (osmData, options) => {
 
     const multiPolygonIds = []
     const _features = []
-    for (let el of osm.elements) {
+    const relationElements = []
+    const supplementalElements = collectSupplementalElements(
+        osm.elements,
+        options?.supplementalElements
+    )
+    const supplementalIds = new Set(
+        supplementalElements.map((element) =>
+            osmElementId(element.type, element.id)
+        )
+    )
+    const elements =
+        supplementalElements.length > 0
+            ? [...osm.elements, ...supplementalElements]
+            : osm.elements
+    for (const el of elements) {
         if (el.type === 'node') {
             const node = el
             const n = {
                 type: 'Feature',
-                id: `node/${el.id}`,
+                id: osmElementId('node', el.id),
                 properties: {
                     type: 'node',
                     id: el.id,
@@ -777,12 +1081,12 @@ export const convert = (osmData, options) => {
             if (el.tags) {
                 n.properties['tags'] = el.tags
             }
-            _features[`node/${node.id}`] = n
+            _features[osmElementId('node', node.id)] = n
         } else if (el.type === 'way') {
             const way = el
             const w = {
                 type: 'Feature',
-                id: `way/${el.id}`,
+                id: osmElementId('way', el.id),
 
                 properties: {
                     type: 'way',
@@ -805,76 +1109,140 @@ export const convert = (osmData, options) => {
             //add ndRefs
             if (el.nodes) {
                 const ndRefs = []
-                for (let refNodeId of el.nodes) {
+                for (const refNodeId of el.nodes) {
                     ndRefs.push(refNodeId)
-                    let nodeRef = _features[`node/${refNodeId}`] // add to the node
+                    const nodeRef = _features[osmElementId('node', refNodeId)]
                     if (nodeRef) {
                         if (!nodeRef.properties['usedByWays']) {
                             nodeRef.properties['usedByWays'] = []
                         }
-                        nodeRef.properties['usedByWays'].push(`way/${el.id}`)
+                        nodeRef.properties['usedByWays'].push(
+                            osmElementId('way', el.id)
+                        )
                     }
                 }
                 w['ndRefs'] = ndRefs
-                w['geometry'] = getWayGeometry(ndRefs, _features)
-            }
-            _features[`way/${el.id}`] = w
-        } else if (el.type === 'relation') {
-            const r = {
-                type: 'Feature',
-                id: `relation/${el.id}`,
-                properties: {
-                    type: 'relation',
-                    id: el.id,
-                    meta: {
-                        timestamp: el.timestamp,
-                        version: el.version,
-                        changeset: el.changeset,
-                        user: el.user,
-                        uid: el.uid,
-                    },
-                },
-                members: el.members,
-                tainted: false,
-            }
-
-            if (el.tags) {
-                r.properties['tags'] = el.tags
-            }
-
-            if (!Array.isArray(el.members)) {
-                el.members = [el.members]
-            }
-            for (let m of el.members) {
-                const refId = `${m.type}/${m.ref}`
-
-                if (_features[refId]) {
-                    if (!_features[refId]['properties']['relations'])
-                        _features[refId]['properties']['relations'] = []
-                    _features[refId].properties.relations.push({
-                        rel: r.id,
-                        reltags: r.properties.tags,
-                        role: m.role,
-                    })
+                const geometry = getWayGeometry(ndRefs, _features)
+                if (geometry) {
+                    w['geometry'] = geometry
                 } else {
-                    r['tainted'] = true
-                    // le node référencé nexiste pas, rel => tained
+                    w['tainted'] = true
                 }
             }
-
-            if (r.properties.tags.type === 'multipolygon') {
-                // => We have to have all the relation first
-                multiPolygonIds.push(`relation/${r.id}`)
-            }
-            _features[`relation/${r.id}`] = r
+            _features[osmElementId('way', el.id)] = w
+        } else if (el.type === 'relation') {
+            relationElements.push(el)
         }
     }
 
-    for (const idMPolygon of multiPolygonIds) {
-        // console.log(_features[idMPolygon]);
-        const geom = getMultiPolygon(_features[idMPolygon], _features)
-        if (geom) {
-            _features[idMPolygon]['geometry'] = geom
+    for (const el of relationElements) {
+        const id = osmElementId('relation', el.id)
+        _features[id] = {
+            type: 'Feature',
+            id,
+            properties: {
+                type: 'relation',
+                id: el.id,
+                tags:
+                    el.tags &&
+                    typeof el.tags === 'object' &&
+                    !Array.isArray(el.tags)
+                        ? el.tags
+                        : {},
+                meta: {
+                    timestamp: el.timestamp,
+                    version: el.version,
+                    changeset: el.changeset,
+                    user: el.user,
+                    uid: el.uid,
+                },
+            },
+            members: normalizeRelationMembers(el.members),
+            tainted: false,
+        }
+    }
+
+    for (const el of relationElements) {
+        const id = osmElementId('relation', el.id)
+        const r = _features[id]
+        for (const member of r.members) {
+            const refId = osmElementId(member.type, member.ref)
+            const referencedFeature = _features[refId]
+            if (referencedFeature) {
+                if (!referencedFeature.properties.relations) {
+                    referencedFeature.properties.relations = []
+                }
+                referencedFeature.properties.relations.push({
+                    rel: id,
+                    reltags: r.properties.tags,
+                    role: member.role,
+                })
+            } else {
+                r.tainted = true
+            }
+        }
+
+        if (r.properties.tags.type === 'multipolygon') {
+            multiPolygonIds.push(id)
+        }
+    }
+
+    const unresolvedMultiPolygons = new Set(multiPolygonIds)
+    let geometryResolved = true
+    while (geometryResolved && unresolvedMultiPolygons.size > 0) {
+        geometryResolved = false
+        for (const idMPolygon of unresolvedMultiPolygons) {
+            const geom = getMultiPolygon(_features[idMPolygon], _features)
+            if (geom) {
+                _features[idMPolygon]['geometry'] = geom
+                unresolvedMultiPolygons.delete(idMPolygon)
+                geometryResolved = true
+            }
+        }
+    }
+
+    for (const el of relationElements) {
+        const relation = _features[osmElementId('relation', el.id)]
+        if (relation.geometry || relation.tainted) continue
+        const tags = relation.properties.tags
+        const isMultiLineString = tags.type === 'multilinestring'
+        const isStopArea =
+            tags.type === 'public_transport' &&
+            tags.public_transport === 'stop_area'
+        if (!isMultiLineString && !isStopArea) continue
+
+        const memberGeometries = relation.members
+            .map(
+                (member) =>
+                    _features[osmElementId(member.type, member.ref)]?.geometry
+            )
+            .filter(Boolean)
+            .map((geometry) => structuredClone(geometry))
+        if (memberGeometries.length !== relation.members.length) {
+            relation.tainted = true
+            continue
+        }
+        if (isMultiLineString) {
+            const coordinates = memberGeometries.flatMap((geometry) => {
+                if (geometry.type === 'LineString')
+                    return [geometry.coordinates]
+                if (geometry.type === 'MultiLineString') {
+                    return geometry.coordinates
+                }
+                if (geometry.type === 'Polygon') return geometry.coordinates
+                if (geometry.type === 'MultiPolygon') {
+                    return geometry.coordinates.flatMap((polygon) => polygon)
+                }
+                return []
+            })
+            if (coordinates.length > 0) {
+                relation.geometry = { type: 'MultiLineString', coordinates }
+            }
+        } else if (memberGeometries.length > 0) {
+            relation.geometry = {
+                type: 'GeometryCollection',
+                geometries: memberGeometries,
+            }
         }
     }
 
@@ -883,6 +1251,22 @@ export const convert = (osmData, options) => {
         options.tagConfig,
         options.primaryKeys
     )
+
+    // Objects of the answer whose geometry cannot be built (a member of a
+    // relation lies outside of the area): they exist, so the cache keeps them.
+    const incompleteIds = new Set()
+    for (const id in _features) {
+        const f = _features[id]
+        if (supplementalIds.has(id)) continue
+        if (
+            f.properties.type !== 'node' &&
+            !f.geometry &&
+            f.properties.tags &&
+            isFilteredByKeys(f.properties.tags, keysFilter)
+        ) {
+            incompleteIds.add(f.id)
+        }
+    }
 
     const geojson = {
         type: 'FeatureCollection',
@@ -908,7 +1292,8 @@ export const convert = (osmData, options) => {
                 options.oldGeojson,
                 geojson,
                 newFeatureBbox,
-                options.geojsonChanged
+                options.geojsonChanged,
+                incompleteIds
             )
             const newBboxGeojson = mergeBounds(
                 newFeatureBbox,

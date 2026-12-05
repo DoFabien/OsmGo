@@ -1,10 +1,9 @@
-import got from 'got'
 import fs from 'fs-extra'
-import stringify from 'json-stringify-pretty-compact'
 import yargs from 'yargs'
-import { tapTagsPath } from './_paths'
-import { readTapTagsFromJson } from './_utils'
+import { fetchJson } from './_fetch'
 import { defaultLanguages } from './_i18n'
+import { tapTagsPath } from './_paths'
+import { readTapTagsFromJson, stringifyCatalog } from './_utils'
 
 const args = yargs(process.argv.slice(2))
     .usage(
@@ -37,11 +36,11 @@ const getStatsByKey = async (key: string, language: string) => {
     console.log('Call: ' + uri)
     let res: { data: any[]; rp: any; data_until: any }
     try {
-        res = await got(uri).json()
+        res = await fetchJson(uri)
     } catch (e) {
         console.error(e)
         console.log('Retry call: ' + uri)
-        res = await got(uri).json()
+        res = await fetchJson(uri)
     }
     console.log('Called')
 
@@ -86,8 +85,8 @@ const run = async (language: string) => {
         // console.log(tagInfoKey);
         const tagsConfig = tagsOsmgo.tags
 
-        for (let tagConfig of tagsConfig) {
-            let keys = Object.keys(tagConfig.tags)
+        for (const tagConfig of tagsConfig) {
+            const keys = Object.keys(tagConfig.tags)
             if (keys.length == 1 && keys[0] === pk) {
                 const value = tagConfig.tags[pk]
                 const currentTagInfo = tagInfoKey.find(
@@ -112,7 +111,7 @@ const run = async (language: string) => {
             }
         }
     }
-    fs.writeFileSync(tapTagsPath, stringify(tagsOsmgo), 'utf8')
+    fs.writeFileSync(tapTagsPath, stringifyCatalog({ ...tagsOsmgo }), 'utf8')
 }
 
 for (const language of args.language as string[]) {

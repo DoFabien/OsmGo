@@ -1,14 +1,31 @@
-import got from 'got'
-import fs from 'fs-extra'
-import path from 'path'
-import stringify from 'json-stringify-pretty-compact'
-import orderBy from 'lodash/orderBy'
-import { assetsDir } from './_paths'
-import * as cover from '@mapbox/tile-cover'
 import SphericalMercator from '@mapbox/sphericalmercator'
-import centroid from '@turf/centroid'
+import * as cover from '@mapbox/tile-cover'
+import {
+    BING_MAX_ZOOM,
+    IGN_BDORTHO_ID,
+    IGN_BDORTHO_MAX_ZOOM,
+} from '@osmgo/shared/basemap.constants'
+import { pointOnFeature } from '@turf/point-on-feature'
+import fs from 'fs-extra'
+import stringify from 'json-stringify-pretty-compact'
+import path from 'path'
+import { fetchJson, fetchResponse } from './_fetch'
+import { assetsDir } from './_paths'
+import {
+    buildTileTestUrl,
+    compareImageryPriority,
+    isUnusableTileTemplate,
+    normalizeImageryUrl,
+    toImageryFeature,
+} from './basemap-utils'
 
 const url = `https://osmlab.github.io/editor-layer-index/imagery.geojson`
+
+// Osm Go only offers current imagery as a background: historic layers, maps,
+// elevation and overlays are left out to keep imagery.json small.
+const keptCategories: string[] = ['photo']
+
+const testMaxZoom = 16
 
 const ignoredIds: string[] = [
     'osm-mapnik-black_and_white', // ignored because it does not support CORS
@@ -17,14 +34,21 @@ const ignoredIds: string[] = [
 
 // check if the url is valid and if it supports CORS
 const checkUrl = async (feature: any) => {
+    // The deepest zooms are often missing outside the main areas: test at the
+    // zoom Osm Go edits at, but never outside the layer's own range.
     const maxZoom = feature.properties.max_zoom || 15
-    const limits = { min_zoom: maxZoom - 1, max_zoom: maxZoom - 1 }
+    const testZoom = Math.max(
+        feature.properties.min_zoom ?? 0,
+        Math.min(maxZoom - 1, testMaxZoom)
+    )
+    const limits = { min_zoom: testZoom, max_zoom: testZoom }
 
     let coords = [79.08096313476562, 21.135184856708992]
     if (feature.geometry) {
         try {
-            const pointCentroid = centroid(feature)
-            coords = pointCentroid.geometry.coordinates
+            // a centroid can fall outside a coastal or multipart coverage
+            const pointInside = pointOnFeature(feature)
+            coords = pointInside.geometry.coordinates
         } catch (error) {
             console.error(error)
             return false
@@ -35,7 +59,9 @@ const checkUrl = async (feature: any) => {
         coordinates: coords,
     }
 
-    const [x, y, z] = cover.tiles(pointGeometry, limits)[0]
+    const testTile = cover.tiles(pointGeometry, limits)[0]
+    if (!testTile) return false
+    const [x, y, z] = testTile
     const quadkey = tileToQuadkey(x, y, z)
 
     const merc = new SphericalMercator({
@@ -44,31 +70,26 @@ const checkUrl = async (feature: any) => {
     })
     const bbox = merc.bbox(x, y, z, false, '900913')
 
-    const testUrl = feature.properties['tiles'][0]
-        .replace('{x}', x)
-        .replace('{y}', y)
-        .replace('{-y}', -y)
-        .replace('{z}', z)
-        .replace('{bbox-epsg-3857}', bbox.join(','))
-        .replace('{quadkey}', quadkey)
+    const tileTemplate = feature.properties['tiles']?.[0]
+    if (typeof tileTemplate !== 'string') return false
+    const testUrl = buildTileTestUrl(tileTemplate, x, y, z, bbox, quadkey)
 
-    try {
-        const response = await got(testUrl, {
-            responseType: 'text',
-            timeout: 5000,
-        })
+    for (const timeout of [5_000, 15_000]) {
+        try {
+            const response = await fetchResponse(testUrl, timeout)
 
-        if (
-            response.statusCode === 200 &&
-            response.headers['access-control-allow-origin'] === '*'
-        ) {
-            return feature
+            if (
+                response.status === 200 &&
+                response.headers.get('access-control-allow-origin') === '*'
+            ) {
+                return feature
+            }
+            return false
+        } catch {
+            // network error or timeout: retry once with a longer timeout
         }
-        return false
-    } catch (error) {
-        // console.error(error)
-        return false
     }
+    return false
 }
 
 const tileToQuadkey = (x, y, z) => {
@@ -87,30 +108,62 @@ const tileToQuadkey = (x, y, z) => {
     return quadkey
 }
 
+const mapWithConcurrency = async <T, R>(
+    items: T[],
+    concurrency: number,
+    callback: (item: T) => Promise<R>
+): Promise<R[]> => {
+    const results = new Array<R>(items.length)
+    let nextIndex = 0
+    const workers = Array.from(
+        { length: Math.min(concurrency, items.length) },
+        async () => {
+            while (nextIndex < items.length) {
+                const index = nextIndex
+                nextIndex += 1
+                results[index] = await callback(items[index])
+            }
+        }
+    )
+    await Promise.all(workers)
+    return results
+}
+
 const run = async () => {
     console.log('Importing basemaps from')
-    const data: any = await got(url).json()
+    const data: any = await fetchJson(url)
     const features = data.features
     // const features = data.features.filter((feature:any) => feature.properties.id === 'Bing')
 
-    let promisesCheckUrl = []
+    const featuresToCheck = []
+    const bing = []
     for (const feature of features) {
         if (ignoredIds.includes(feature.properties.id)) {
             // Ignore this imagery
             continue
         }
 
-        let furl = feature.properties.url
-        furl = furl.replace('{zoom}', '{z}')
-        furl = furl.replace('{proj}', '3857')
-        furl = furl.replace('{height}', '256')
-        furl = furl.replace('{width}', '256')
-        furl = furl.replace('{bbox}', '{bbox-epsg-3857}')
+        if (
+            feature.properties.overlay ||
+            (feature.properties.type !== 'bing' &&
+                !keptCategories.includes(feature.properties.category))
+        ) {
+            continue
+        }
+
+        const furl = normalizeImageryUrl(feature.properties.url)
 
         // if {-y} => "scheme": "tms" ?
         feature.properties['tiles'] = []
 
         if (/\{apikey\}/.test(furl)) {
+            continue
+        }
+
+        // Do not commit third-party Mapbox tokens from the upstream index.
+        // GitHub push protection treats them as secrets, even when they are
+        // intended for public imagery layers.
+        if (/access_token=pk\./.test(furl)) {
             continue
         }
 
@@ -129,13 +182,15 @@ const run = async () => {
                 text: 'Bing© 2022 Microsoft Corporation',
                 url: 'https://blog.openstreetmap.org/2010/11/30/microsoft-imagery-details/',
             }
-            feature.properties['max_zoom'] = 19
-        } else if (feature.properties.id === 'fr.ign.bdortho') {
-            feature.properties['tiles'] = [
-                'https://wxs.ign.fr/pratique/geoportail/wmts?LAYER=ORTHOIMAGERY.ORTHOPHOTOS&EXCEPTIONS=text/xml&FORMAT=image/jpeg&SERVICE=WMTS&VERSION=1.0.0&REQUEST=GetTile&STYLE=normal&TILEMATRIXSET=PM&&TILEMATRIX={z}&TILECOL={x}&TILEROW={y}',
-            ]
-            feature.properties['max_zoom'] = 19
-        } else if (/\{switch\:/.test(furl)) {
+            feature.properties['max_zoom'] = BING_MAX_ZOOM
+            // default basemap with hard-coded tiles: keep it even when the
+            // test tile times out
+            bing.push(feature)
+            continue
+        } else if (feature.properties.id === IGN_BDORTHO_ID) {
+            feature.properties['tiles'].push(furl)
+            feature.properties['max_zoom'] = IGN_BDORTHO_MAX_ZOOM
+        } else if (/\{switch:/.test(furl)) {
             // const fswitch = furl.match(/{switch\:.*\}/g)
             const fswitch = furl.match(/\{switch:.+?\}/g)
             const parts = fswitch[0].split(':')[1].slice(0, -1).split(',')
@@ -153,10 +208,19 @@ const run = async () => {
             continue
         }
 
-        promisesCheckUrl.push(checkUrl(feature))
+        // http (mixed content) or a placeholder that nothing substitutes
+        if (feature.properties.tiles.some(isUnusableTileTemplate)) {
+            continue
+        }
+
+        featuresToCheck.push(feature)
     }
 
-    const resultCheckUrl = await Promise.all(promisesCheckUrl)
+    const resultCheckUrl = await mapWithConcurrency(
+        featuresToCheck,
+        20,
+        checkUrl
+    )
 
     const resultFeatures = resultCheckUrl.filter((f) => f !== false)
     const noValidBaseMaps = resultCheckUrl.filter((f) => f === false)
@@ -168,42 +232,10 @@ const run = async () => {
         noValidBaseMaps.length
     )
 
-    const bing = resultFeatures.filter((f) =>
-        ['bing'].includes(f.properties.type)
-    )
-    const catPhoto = resultFeatures
-        .filter((f) => ['photo'].includes(f.properties.category))
-        .sort((a, b) => {
-            if (b.propertiesbest !== a.properties.best) {
-                return b.properties.best - a.properties.best
-            } else {
-                return b.properties.local - a.properties.local
-            }
-        })
-
-    const catHistoricphoto = resultFeatures.filter((f) =>
-        ['historicphoto'].includes(f.properties.category)
-    )
-    const catOsmbasedmap = resultFeatures.filter((f) =>
-        ['map', 'osmbasedmap'].includes(f.properties.category)
-    )
-    const catQa = resultFeatures.filter((f) =>
-        ['qa'].includes(f.properties.category)
-    )
-    const catOther = resultFeatures.filter((f) =>
-        ['photo', 'historicphoto', 'map', 'osmbasedmap', 'qa'].includes(
-            f.properties.category
-        )
-    )
-
     const ordered = [
         ...bing,
-        ...catPhoto,
-        ...catHistoricphoto,
-        ...catOsmbasedmap,
-        ...catQa,
-        ...catOther,
-    ]
+        ...resultFeatures.sort(compareImageryPriority),
+    ].map(toImageryFeature)
     const outPath = path.join(assetsDir, 'imagery.json')
 
     fs.writeFileSync(outPath, stringify(ordered), 'utf-8')
