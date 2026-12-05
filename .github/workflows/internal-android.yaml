@@ -1,0 +1,88 @@
+name: Publish develop to the Play internal track
+
+on:
+    push:
+        branches:
+            - develop
+
+# Only the latest develop build matters to testers.
+concurrency:
+    group: android-internal
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+
+jobs:
+    internal:
+        name: Build and publish to the internal track
+        runs-on: ubuntu-latest
+        timeout-minutes: 40
+        environment: android-internal
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - name: Check out the repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Set up Node.js
+              uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+              with:
+                  node-version-file: .nvmrc
+
+            - name: Check the Google Play configuration
+              id: configuration
+              env:
+                  GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER }}
+                  GOOGLE_PLAY_SERVICE_ACCOUNT: ${{ vars.GOOGLE_PLAY_SERVICE_ACCOUNT }}
+              run: ./scripts/ci-google-play-configured.sh
+
+            # Each develop build needs a version code of its own on Google
+            # Play: the build time, always above the committed release code.
+            - name: Build and verify signed artifacts
+              if: steps.configuration.outputs.configured == 'true'
+              id: build
+              shell: bash
+              env:
+                  ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+                  ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+                  ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+                  ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+                  ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+              run: |
+                  set -euo pipefail
+                  OSMGO_VERSION_CODE="$(date +%s)"
+                  export OSMGO_VERSION_CODE
+                  ./scripts/ci-build-signed-android.sh
+                  version="$(node -p 'require("./package.json").version')"
+                  echo "version=${version}" >>"${GITHUB_OUTPUT}"
+                  echo "release-name=${version}-dev.${GITHUB_SHA::7}" >>"${GITHUB_OUTPUT}"
+
+            - name: Authenticate to Google Cloud
+              if: steps.configuration.outputs.configured == 'true'
+              id: google
+              uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+              with:
+                  workload_identity_provider: ${{ vars.GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER }}
+                  service_account: ${{ vars.GOOGLE_PLAY_SERVICE_ACCOUNT }}
+                  token_format: access_token
+                  access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+                  access_token_lifetime: 900s
+                  create_credentials_file: false
+
+            - name: Release to the internal testers
+              if: steps.configuration.outputs.configured == 'true'
+              shell: bash
+              env:
+                  GOOGLE_PLAY_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+                  VERSION: ${{ steps.build.outputs.version }}
+                  RELEASE_NAME: ${{ steps.build.outputs.release-name }}
+              run: |
+                  set -euo pipefail
+                  node scripts/google-play.mjs upload internal \
+                      "${VERSION}" \
+                      "dist/android/osmgo-${VERSION}.aab" \
+                      "${RELEASE_NAME}"

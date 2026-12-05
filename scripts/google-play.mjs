@@ -1,15 +1,14 @@
-// Google Play release helpers, used by the release-android workflow:
+// Google Play publishing helpers, used by the Android workflows:
 //
 //   node scripts/google-play.mjs check-whats-new X.Y.Z
 //       Validates distribution/whatsnew/X.Y.Z/<language>.txt, if present.
 //
-//   GOOGLE_PLAY_ACCESS_TOKEN=... \
-//   node scripts/google-play.mjs upload-internal X.Y.Z path/to/osmgo-X.Y.Z.aab
-//       Uploads the bundle to the internal testing track, with those texts
-//       when the version has some.
+//   GOOGLE_PLAY_ACCESS_TOKEN=... node scripts/google-play.mjs \
+//       upload <track> X.Y.Z path/to/bundle.aab [release name]
+//       Publishes the bundle to a track (internal for develop builds,
+//       production for release tags), with the version's texts if any.
 //
-// Only Node built-ins are used, so the workflow runs it without npm ci.
-// Promotion beyond the internal track stays a manual Play Console action.
+// Only Node built-ins are used, so the workflows run it without npm ci.
 
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
@@ -17,7 +16,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 export const PACKAGE_NAME = 'fr.dogeo.osmgo'
-export const INTERNAL_TRACK = 'internal'
+export const TRACKS = ['internal', 'alpha', 'beta', 'production']
 export const MAX_WHATS_NEW_LENGTH = 500
 export const PLAY_API_ROOT = 'https://androidpublisher.googleapis.com'
 
@@ -74,14 +73,15 @@ export function readWhatsNew(version, root = whatsNewRoot) {
 }
 
 /**
- * Uploads a bundle to the internal track in one Play edit and commits it.
- * The edit is deleted when any step fails, so nothing is half published.
+ * Uploads a bundle and releases it to every user of a track, in one Play
+ * edit. The edit is deleted when any step fails, so nothing is half published.
  * @returns {Promise<{ editId: string, versionCode: number }>}
  */
-export async function uploadToInternalTrack({
+export async function uploadToTrack({
     accessToken,
     bundlePath,
-    version,
+    track,
+    releaseName,
     releaseNotes,
     packageName = PACKAGE_NAME,
     apiRoot = PLAY_API_ROOT,
@@ -89,6 +89,14 @@ export async function uploadToInternalTrack({
 }) {
     if (!accessToken) {
         throw new Error('A Google Play access token is required.')
+    }
+    if (!TRACKS.includes(track)) {
+        throw new Error(
+            `Unknown Google Play track "${track}": use ${TRACKS.join(', ')}.`
+        )
+    }
+    if (!releaseName) {
+        throw new Error('A release name is required.')
     }
     const bundle = readFileSync(bundlePath)
     const bundleSha256 = createHash('sha256').update(bundle).digest('hex')
@@ -149,12 +157,12 @@ export async function uploadToInternalTrack({
             throw new Error('Google Play did not return a version code.')
         }
 
-        await call('PUT', `${editUrl}/tracks/${INTERNAL_TRACK}`, {
+        await call('PUT', `${editUrl}/tracks/${track}`, {
             json: {
-                track: INTERNAL_TRACK,
+                track,
                 releases: [
                     {
-                        name: version,
+                        name: releaseName,
                         versionCodes: [String(uploaded.versionCode)],
                         status: 'completed',
                         ...(releaseNotes?.length ? { releaseNotes } : {}),
@@ -173,11 +181,15 @@ export async function uploadToInternalTrack({
     }
 }
 
-async function main([command, version, bundlePath]) {
+const USAGE =
+    'Usage: google-play.mjs check-whats-new X.Y.Z | upload <track> X.Y.Z <bundle.aab> [release name]'
+
+async function main(args) {
+    const [command] = args
+    const [track, version, bundlePath, releaseName] =
+        command === 'upload' ? args.slice(1) : [undefined, args[1]]
     if (!/^\d+\.\d+\.\d+$/.test(version ?? '')) {
-        throw new Error(
-            'Usage: google-play.mjs check-whats-new X.Y.Z | upload-internal X.Y.Z <bundle.aab>'
-        )
+        throw new Error(USAGE)
     }
     const releaseNotes = readWhatsNew(version)
     if (command === 'check-whats-new') {
@@ -189,19 +201,21 @@ async function main([command, version, bundlePath]) {
         }
         return
     }
-    if (command === 'upload-internal' && bundlePath) {
-        const { versionCode } = await uploadToInternalTrack({
+    if (command === 'upload' && bundlePath) {
+        const name = releaseName || version
+        const { versionCode } = await uploadToTrack({
             accessToken: process.env.GOOGLE_PLAY_ACCESS_TOKEN,
             bundlePath,
-            version,
+            track,
+            releaseName: name,
             releaseNotes,
         })
         console.log(
-            `OsmGo ${version} (version code ${versionCode}) is on the ${INTERNAL_TRACK} track.`
+            `OsmGo ${name} (version code ${versionCode}) is released on the ${track} track.`
         )
         return
     }
-    throw new Error(`Unknown command: ${command ?? '(none)'}`)
+    throw new Error(USAGE)
 }
 
 if (

@@ -14,7 +14,7 @@ import path from 'node:path'
 import {
     MAX_WHATS_NEW_LENGTH,
     readWhatsNew,
-    uploadToInternalTrack,
+    uploadToTrack,
     whatsNewRoot,
 } from './google-play.mjs'
 
@@ -138,7 +138,7 @@ try {
                 }
                 if (
                     request.method === 'PUT' &&
-                    url.pathname === `${base}/edits/edit-1/tracks/internal`
+                    url.pathname.startsWith(`${base}/edits/edit-1/tracks/`)
                 ) {
                     return reply(200, JSON.parse(body.toString()))
                 }
@@ -169,13 +169,21 @@ try {
         }
     }
 
-    await withPlayApi({}, async (apiRoot, requests) => {
-        const result = await uploadToInternalTrack({
+    const upload = (apiRoot, options = {}) =>
+        uploadToTrack({
             accessToken: 'token-1',
             bundlePath,
-            version: '1.0.0',
+            track: 'internal',
+            releaseName: '1.0.0',
             releaseNotes,
             apiRoot,
+            ...options,
+        })
+
+    // A develop build goes to the internal track, under its own name.
+    await withPlayApi({}, async (apiRoot, requests) => {
+        const result = await upload(apiRoot, {
+            releaseName: '1.0.0-dev.abc1234',
         })
         assert.deepEqual(result, { editId: 'edit-1', versionCode: 1796489108 })
         assert.deepEqual(
@@ -202,7 +210,7 @@ try {
             track: 'internal',
             releases: [
                 {
-                    name: '1.0.0',
+                    name: '1.0.0-dev.abc1234',
                     versionCodes: ['1796489108'],
                     status: 'completed',
                     releaseNotes,
@@ -211,38 +219,36 @@ try {
         })
     })
 
-    // A version without texts is uploaded without release notes.
+    // A release tag goes to every production user; a version without texts
+    // is published without release notes.
     await withPlayApi({}, async (apiRoot, requests) => {
-        await uploadToInternalTrack({
-            accessToken: 'token-1',
-            bundlePath,
-            version: '9.9.9',
+        await upload(apiRoot, {
+            track: 'production',
+            releaseName: '9.9.9',
             releaseNotes: readWhatsNew('9.9.9', temporary),
-            apiRoot,
         })
-        const track = requests.find(({ path: requestPath }) =>
-            requestPath.endsWith('/tracks/internal')
+        const trackRequest = requests[3]
+        assert.equal(
+            trackRequest.path,
+            '/androidpublisher/v3/applications/fr.dogeo.osmgo/edits/edit-1/tracks/production'
         )
-        assert.deepEqual(JSON.parse(track.body.toString()).releases, [
-            {
-                name: '9.9.9',
-                versionCodes: ['1796489108'],
-                status: 'completed',
-            },
-        ])
+        assert.deepEqual(JSON.parse(trackRequest.body.toString()), {
+            track: 'production',
+            releases: [
+                {
+                    name: '9.9.9',
+                    versionCodes: ['1796489108'],
+                    status: 'completed',
+                },
+            ],
+        })
         assert.equal(requests.at(-1).path.endsWith(':commit'), true)
     })
 
     // A refused commit deletes the edit and reports the Play error.
     await withPlayApi({ commitStatus: 403 }, async (apiRoot, requests) => {
         await assert.rejects(
-            uploadToInternalTrack({
-                accessToken: 'token-1',
-                bundlePath,
-                version: '1.0.0',
-                releaseNotes,
-                apiRoot,
-            }),
+            upload(apiRoot),
             /commit failed with 403: .*refused/
         )
         assert.equal(requests.at(-1).method, 'DELETE')
@@ -253,13 +259,7 @@ try {
         { uploadedSha256: '0'.repeat(64) },
         async (apiRoot, requests) => {
             await assert.rejects(
-                uploadToInternalTrack({
-                    accessToken: 'token-1',
-                    bundlePath,
-                    version: '1.0.0',
-                    releaseNotes,
-                    apiRoot,
-                }),
+                upload(apiRoot),
                 /does not match the local file/
             )
             assert.ok(
@@ -271,14 +271,18 @@ try {
         }
     )
 
+    // Invalid calls stop before contacting Google Play.
     await assert.rejects(
-        uploadToInternalTrack({
-            accessToken: '',
-            bundlePath,
-            version: '1.0.0',
-            releaseNotes,
-        }),
+        upload('http://127.0.0.1:9', { accessToken: '' }),
         /access token is required/
+    )
+    await assert.rejects(
+        upload('http://127.0.0.1:9', { track: 'prod' }),
+        /Unknown Google Play track "prod"/
+    )
+    await assert.rejects(
+        upload('http://127.0.0.1:9', { releaseName: '' }),
+        /release name is required/
     )
 } finally {
     rmSync(temporary, { recursive: true, force: true })

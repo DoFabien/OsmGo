@@ -15,4 +15,4 @@ Check a version with:
 node scripts/google-play.mjs check-whats-new X.Y.Z
 ```
 
-The release tag workflow runs the same check before building, then sends these texts with the bundle to the internal testing track.
+The release tag workflow runs the same check before building, then publishes these texts with the bundle to Google Play production. Develop builds on the internal track use the texts of the version in `package.json`, if any.
