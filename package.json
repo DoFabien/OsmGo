@@ -28,7 +28,7 @@
     "i18n": "tsx --tsconfig ./scripts/tsconfig.json ./scripts/i18n.ts",
     "test:converter": "tsx scripts/osmToOsmgo/test.js",
     "test:sprites": "tsx --tsconfig ./scripts/tsconfig.json ./scripts/generateSprites.test.ts",
-    "test:scripts": "tsx --tsconfig ./scripts/tsconfig.json ./scripts/_fetch.test.ts && tsx --tsconfig ./scripts/tsconfig.json ./scripts/basemap-utils.test.ts && tsx --tsconfig ./scripts/tsconfig.json ./scripts/nameSuggestionIndex.test.ts && tsx --tsconfig ./scripts/tsconfig.json ./scripts/validateGeneratedCatalog.ts && tsx --tsconfig ./scripts/tsconfig.json ./scripts/presets.test.ts && tsx --tsconfig ./scripts/tsconfig.json ./scripts/svgFormat.test.ts && node scripts/materialSymbols.test.mjs",
+    "test:scripts": "tsx --tsconfig ./scripts/tsconfig.json ./scripts/_fetch.test.ts && tsx --tsconfig ./scripts/tsconfig.json ./scripts/basemap-utils.test.ts && tsx --tsconfig ./scripts/tsconfig.json ./scripts/nameSuggestionIndex.test.ts && tsx --tsconfig ./scripts/tsconfig.json ./scripts/validateGeneratedCatalog.ts && tsx --tsconfig ./scripts/tsconfig.json ./scripts/presets.test.ts && tsx --tsconfig ./scripts/tsconfig.json ./scripts/svgFormat.test.ts && node scripts/materialSymbols.test.mjs && node scripts/google-play.test.mjs",
     "icons:subset": "node scripts/subsetMaterialSymbols.mjs",
     "basemap:style": "node scripts/buildBasemapStyle.mjs",
     "catalog:validate": "tsx --tsconfig ./scripts/tsconfig.json ./scripts/validateGeneratedCatalog.ts",

@@ -22,6 +22,11 @@ jobs:
               with:
                   fetch-depth: 0
 
+            - name: Set up Node.js
+              uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+              with:
+                  node-version-file: .nvmrc
+
             - name: Verify the tag and version
               shell: bash
               run: |
@@ -46,6 +51,7 @@ jobs:
                   fi
 
                   ./scripts/changelog-section.sh "${GITHUB_REF_NAME}" >/dev/null
+                  node scripts/google-play.mjs check-whats-new "${GITHUB_REF_NAME}"
 
     build:
         name: Build signed release artifacts
@@ -154,3 +160,76 @@ jobs:
                           --generate-notes \
                           --title "OsmGo ${GITHUB_REF_NAME}"
                   fi
+
+    google-play:
+        name: Upload to the Play internal track
+        needs: build
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        environment: android-release
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - name: Check out the release tag
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Set up Node.js
+              uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+              with:
+                  node-version-file: .nvmrc
+
+            - name: Check the Google Cloud configuration
+              shell: bash
+              env:
+                  GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER }}
+                  GOOGLE_PLAY_SERVICE_ACCOUNT: ${{ vars.GOOGLE_PLAY_SERVICE_ACCOUNT }}
+              run: |
+                  set -euo pipefail
+                  for variable_name in \
+                      GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER \
+                      GOOGLE_PLAY_SERVICE_ACCOUNT; do
+                      if [[ -z "${!variable_name}" ]]; then
+                          echo "Missing ${variable_name} in the android-release environment; see CONTRIBUTING.md." >&2
+                          exit 1
+                      fi
+                  done
+
+            # Upload exactly the bundle the GitHub Release published.
+            - name: Download the published bundle
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  release_directory="${RUNNER_TEMP}/release"
+                  gh release download "${GITHUB_REF_NAME}" \
+                      --repo "${GITHUB_REPOSITORY}" \
+                      --pattern "osmgo-${GITHUB_REF_NAME}.aab" \
+                      --pattern SHA256SUMS \
+                      --dir "${release_directory}"
+                  cd "${release_directory}"
+                  grep " osmgo-${GITHUB_REF_NAME}.aab\$" SHA256SUMS | sha256sum --check --strict
+
+            - name: Authenticate to Google Cloud
+              id: google
+              uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+              with:
+                  workload_identity_provider: ${{ vars.GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER }}
+                  service_account: ${{ vars.GOOGLE_PLAY_SERVICE_ACCOUNT }}
+                  token_format: access_token
+                  access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+                  access_token_lifetime: 900s
+                  create_credentials_file: false
+
+            - name: Upload to the internal track
+              shell: bash
+              env:
+                  GOOGLE_PLAY_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+              run: |
+                  set -euo pipefail
+                  node scripts/google-play.mjs upload-internal \
+                      "${GITHUB_REF_NAME}" \
+                      "${RUNNER_TEMP}/release/osmgo-${GITHUB_REF_NAME}.aab"
