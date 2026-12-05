@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http'
 import { DOCUMENT, signal } from '@angular/core'
 import { TestBed } from '@angular/core/testing'
 import { ActivatedRoute, Router } from '@angular/router'
+import { Haptics, ImpactStyle } from '@capacitor/haptics'
 import { TranslateService } from '@ngx-translate/core'
 import type { CompassHeading, OsmGoFeatureCollection } from '@osmgo/type'
 import { AlertService } from '@services/alert.service'
@@ -2216,6 +2217,15 @@ describe('MapService with a stubbed MapLibre map', () => {
     })
 
     describe('map taps', () => {
+        // A tap awaits Haptics.impact() before selecting. Its first call
+        // imports the web plugin, which can outlast vi.waitFor on a busy CI
+        // runner: load it once before the taps.
+        beforeAll(async () => {
+            await Haptics.impact({ style: ImpactStyle.Heavy }).catch(
+                () => undefined
+            )
+        })
+
         const tappedFeature = {
             layer: { id: 'marker' },
             properties: { id: 1, type: 'node' },
